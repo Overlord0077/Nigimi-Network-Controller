@@ -1,0 +1,156 @@
+"""Живая скорость программ: Windows сама сообщает, какой процесс сколько передал.
+
+Источник тот же, что у вкладки «Сеть» в мониторе ресурсов. Чтение включается только
+тогда, когда цифры кому-то нужны: открыта страница сети или действует лимит.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import struct
+import threading
+from ctypes import wintypes as w
+
+from ..core import log
+from ..system import winapi
+from ..system.winapi import GUID, WinError
+
+LOG = log.get("etw")
+SESSION_NAME = "NigimiNet"
+PROVIDER = "7dd42a49-5329-4832-8dfd-43d979153a88"  # Microsoft-Windows-Kernel-Network
+UP, DOWN = 0, 1
+U32 = ctypes.c_uint32
+# номер события -> направление и признак IPv6
+EVENTS = {10: (UP, False), 11: (DOWN, False), 26: (UP, True), 27: (DOWN, True),
+          42: (UP, False), 43: (DOWN, False), 58: (UP, True), 59: (DOWN, True)}
+_HEAD = struct.Struct("<II")
+_LOOPBACK6 = b"\0" * 15 + b"\x01"
+
+
+class WNODE(ctypes.Structure):
+    _fields_ = [("BufferSize", U32), ("ProviderId", U32), ("HistoricalContext", ctypes.c_uint64),
+                ("TimeStamp", ctypes.c_int64), ("Guid", GUID), ("ClientContext", U32), ("Flags", U32)]
+
+
+class PROPERTIES(ctypes.Structure):
+    _fields_ = [("Wnode", WNODE)] + [
+        (n, U32) for n in ("BufferSize", "MinimumBuffers", "MaximumBuffers", "MaximumFileSize", "LogFileMode",
+                               "FlushTimer", "EnableFlags", "AgeLimit", "NumberOfBuffers", "FreeBuffers",
+                               "EventsLost", "BuffersWritten", "LogBuffersLost", "RealTimeBuffersLost")
+    ] + [("LoggerThreadId", w.HANDLE), ("LogFileNameOffset", U32), ("LoggerNameOffset", U32),
+         ("LoggerName", w.WCHAR * 128)]
+
+
+class LOGFILE(ctypes.Structure):
+    _fields_ = [
+        ("LogFileName", w.LPWSTR), ("LoggerName", w.LPWSTR), ("CurrentTime", ctypes.c_int64),
+        ("BuffersRead", U32), ("ProcessTraceMode", U32),
+        ("CurrentEvent", ctypes.c_uint64 * 11), ("LogfileHeader", ctypes.c_uint64 * 35),
+        ("BufferCallback", ctypes.c_void_p), ("BufferSize", U32), ("Filled", U32), ("EventsLost", U32),
+        ("EventRecordCallback", ctypes.c_void_p), ("IsKernelTrace", U32), ("Context", ctypes.c_void_p),
+    ]
+
+
+def _properties() -> PROPERTIES:
+    props = PROPERTIES()
+    props.Wnode.BufferSize = ctypes.sizeof(props)
+    props.Wnode.Flags = 0x20000  # WNODE_FLAG_TRACED_GUID
+    props.Wnode.ClientContext = 1
+    props.BufferSize = 64
+    props.MinimumBuffers = 8
+    props.MaximumBuffers = 64
+    props.LogFileMode = 0x100  # в реальном времени, без файла
+    props.FlushTimer = 1
+    props.LoggerNameOffset = PROPERTIES.LoggerName.offset
+    return props
+
+
+class NetTrace:
+    """Считает байты по процессам, пока запущен."""
+
+    def __init__(self) -> None:
+        self._acc: tuple[dict[int, int], dict[int, int]] = ({}, {})
+        self._session = ctypes.c_uint64()
+        self._trace = ctypes.c_uint64()
+        self._thread: threading.Thread | None = None
+        self._callback = None
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def _on_event(self, record: int) -> None:
+        raw = ctypes.string_at(record, 112)
+        kind = EVENTS.get(raw[40] | raw[41] << 8)
+        if kind is None:
+            return
+        way, six = kind
+        body = ctypes.string_at(int.from_bytes(raw[96:104], "little"), 24)
+        if (body[8:24] == _LOOPBACK6) if six else (body[8] == 127):
+            return
+        pid, size = _HEAD.unpack_from(body)
+        acc = self._acc[way]
+        acc[pid] = acc.get(pid, 0) + size
+
+    def start(self) -> None:
+        if self.running:
+            return
+        api = winapi.advapi32
+        api.StartTraceW.argtypes = [ctypes.POINTER(ctypes.c_uint64), w.LPCWSTR, ctypes.c_void_p]
+        api.ControlTraceW.argtypes = [ctypes.c_uint64, w.LPCWSTR, ctypes.c_void_p, U32]
+        api.EnableTraceEx2.argtypes = [ctypes.c_uint64, ctypes.POINTER(GUID), U32, ctypes.c_ubyte,
+                                       ctypes.c_uint64, ctypes.c_uint64, U32, ctypes.c_void_p]
+        api.OpenTraceW.argtypes = [ctypes.POINTER(LOGFILE)]
+        api.OpenTraceW.restype = ctypes.c_uint64
+        api.ProcessTrace.argtypes = [ctypes.POINTER(ctypes.c_uint64), U32, ctypes.c_void_p, ctypes.c_void_p]
+        api.CloseTrace.argtypes = [ctypes.c_uint64]
+
+        api.ControlTraceW(0, SESSION_NAME, ctypes.byref(_properties()), 1)  # остаток после сбоя
+        session = ctypes.c_uint64()
+        code = api.StartTraceW(ctypes.byref(session), SESSION_NAME, ctypes.byref(_properties()))
+        if code:
+            raise WinError("Счётчик скорости не запустился", code)
+        self._session = session
+        code = api.EnableTraceEx2(session, ctypes.byref(GUID.of(PROVIDER)), 1, 4, 0x30, 0, 0, None)
+        if code:
+            self._stop_session()
+            raise WinError("Счётчик скорости не включился", code)
+
+        kind = ctypes.WINFUNCTYPE(None, ctypes.c_void_p)
+        self._callback = kind(self._on_event)
+        logfile = LOGFILE()
+        logfile.LoggerName = SESSION_NAME
+        logfile.ProcessTraceMode = 0x100 | 0x10000000  # в реальном времени, новый формат записей
+        logfile.EventRecordCallback = ctypes.cast(self._callback, ctypes.c_void_p)
+        trace = api.OpenTraceW(ctypes.byref(logfile))
+        if trace in (0xFFFFFFFFFFFFFFFF, 0xFFFFFFFF):
+            code = ctypes.get_last_error()
+            self._stop_session()
+            raise WinError("Счётчик скорости не открылся", code)
+        self._trace = ctypes.c_uint64(trace)
+        self._thread = threading.Thread(target=self._pump, name="etw", daemon=True)
+        self._thread.start()
+
+    def _pump(self) -> None:
+        code = winapi.advapi32.ProcessTrace(ctypes.byref(self._trace), 1, None, None)
+        if code not in (0, 1223):
+            LOG.warning("ProcessTrace закончился с кодом %s", code)
+
+    def _stop_session(self) -> None:
+        winapi.advapi32.ControlTraceW(self._session, None, ctypes.byref(_properties()), 1)
+        self._session = ctypes.c_uint64()
+
+    def take(self) -> tuple[dict[int, int], dict[int, int]]:
+        """Забирает накопленное: (отдано по PID, получено по PID)."""
+        taken, self._acc = self._acc, ({}, {})
+        return taken
+
+    def stop(self) -> None:
+        if self._thread is None:
+            return
+        self._stop_session()
+        winapi.advapi32.CloseTrace(self._trace)
+        self._thread.join(3)
+        self._thread = None
+        self._callback = None
+        self._acc = ({}, {})
