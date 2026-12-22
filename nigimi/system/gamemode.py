@@ -1,7 +1,9 @@
 """Игровой режим: включает набор временных настроек и потом возвращает всё как было.
 
 Каждый шаг проверяет сам себя. Если шаг не получился, это видно в списке, а остальные
-продолжают работать. Саму игру программа не трогает: античиты этого не любят.
+продолжают работать. Перед изменением шаг записывает в журнал, что было. Если во время игры
+человек сам поменял ту же настройку, его выбор остаётся и после неё. Саму игру программа
+не трогает: античиты этого не любят.
 """
 
 from __future__ import annotations
@@ -12,7 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ..core import log
-from ..core.i18n import tr
+from ..core.i18n import explain, tr
 from . import power, procs, registry, services
 
 LOG = log.get("gamemode")
@@ -45,16 +47,19 @@ class GameMode:
         with self._lock:
             if self.active:
                 return
-            self._before = {
-                "power": power.snapshot(),
-                "services": [name for name in UPDATE_SERVICES if services.running(name)],
-                "game_bar": registry.read("HKCU", GAME_BAR, "AutoGameModeEnabled"),
-                "calmed": [],
-            }
+            self.recover()
+            # в прошлый раз вернулось не всё: исходное состояние лежит в той записи, его не затираем
+            stuck = self._journal.active("session", "game")
+            self._before = {**(stuck["before"] if stuck else {}), "calmed": []}
             self._entry = self._journal.open("session", "game", self._before)
             self.active, self.since = True, time.time()
             for step in self.STEPS:
                 self._run(step)
+
+    def _remember(self, **state: Any) -> None:
+        """Записывает исходное состояние до изменения. Записанное раньше не затирает."""
+        self._before = {**state, **self._before}
+        self._journal.amend(self._entry, before=self._before)
 
     def _run(self, step: str) -> None:
         if not self._config[f"game_{step}"]:
@@ -65,16 +70,20 @@ class GameMode:
             state, detail = getattr(self, f"_on_{step}")()
         except Exception as exc:  # noqa: BLE001
             LOG.exception("Шаг %s не получился", step)
-            state, detail = FAIL, str(exc)
+            state, detail = FAIL, explain(exc)
         self._on_step(step, state, detail)
 
     def _on_power(self) -> tuple[str, str]:
+        self._remember(power=power.snapshot())
         chosen = power.boost()
+        self._before.pop("boosted", None)
+        self._remember(boosted=power.snapshot())
         if chosen == power.OVERLAY_BEST:
             return OK, tr("step_power_overlay")
         return OK, power.name(chosen)
 
     def _on_windows(self) -> tuple[str, str]:
+        self._remember(game_bar=registry.read("HKCU", GAME_BAR, "AutoGameModeEnabled"))
         registry.write("HKCU", GAME_BAR, "AutoGameModeEnabled", 1, registry.DWORD)
         return OK, tr("step_windows_ok")
 
@@ -120,7 +129,9 @@ class GameMode:
             return done
 
     def _on_updates(self) -> tuple[str, str]:
-        names = self._before["services"]
+        names = [name for name in UPDATE_SERVICES if services.running(name)]
+        left = self._before.pop("services", [])
+        self._remember(services=[name for name in UPDATE_SERVICES if name in names or name in left])
         if not names:
             return SKIP, tr("step_updates_none")
         stopped, stuck = [], []
@@ -176,7 +187,16 @@ class GameMode:
                 job()
             except Exception as exc:  # noqa: BLE001
                 LOG.exception("Не вернулось: %s", title)
-                problems.append(f"{title}: {exc}")
+                problems.append(f"{title}: {explain(exc)}")
+
+        def windows() -> None:
+            now = registry.read("HKCU", GAME_BAR, "AutoGameModeEnabled")
+            if now and now[0] == 1:
+                registry.restore("HKCU", GAME_BAR, "AutoGameModeEnabled", before["game_bar"])
+
+        def plan() -> None:
+            if "boosted" not in before or power.snapshot() == before["boosted"]:
+                power.restore(before["power"])
 
         attempt(tr("step_net"), lambda: self._net_rules(None))
         for name in before.get("services", []):
@@ -185,18 +205,32 @@ class GameMode:
         for pid, (exe, was) in calmed.items():
             if pid in alive.get(exe, []):
                 procs.wake(pid, was)
-        attempt(tr("step_windows"),
-                lambda: registry.restore("HKCU", GAME_BAR, "AutoGameModeEnabled", before.get("game_bar")))
-        attempt(tr("step_power"), lambda: power.restore(before.get("power") or {}))
+        if "game_bar" in before:
+            attempt(tr("step_windows"), windows)
+        if before.get("power"):
+            attempt(tr("step_power"), plan)
         return problems
+
+    def original_power(self) -> dict:
+        """План питания, который стоял до игры. Вне игры это просто нынешний."""
+        with self._lock:
+            return (self.active and self._before.get("power")) or power.snapshot()
+
+    def keep_power(self) -> None:
+        """Человек сам выбрал план во время игры: после неё возвращать нечего."""
+        with self._lock:
+            if self.active and self._before.get("power"):
+                self._before["power"] = None
+                self._journal.amend(self._entry, before=self._before)
 
     def recover(self) -> bool:
         """После сбоя: если остался незакрытый игровой режим, возвращает настройки."""
-        entry = self._journal.active("session", "game")
-        if not entry or self.active:
-            return False
-        before = entry["before"] or {}
-        calmed = {int(pid): (exe, was) for pid, exe, was in before.get("calmed", [])}
-        if not self._revert(before, calmed):
-            self._journal.close(entry["id"])
-        return True
+        with self._lock:
+            entry = self._journal.active("session", "game")
+            if not entry or self.active:
+                return False
+            before = entry["before"] or {}
+            calmed = {int(pid): (exe, was) for pid, exe, was in before.get("calmed", [])}
+            if not self._revert(before, calmed):
+                self._journal.close(entry["id"])
+            return True

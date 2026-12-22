@@ -57,6 +57,22 @@ def test_journal_keeps_first_state():
     assert len(Journal().entries()) == 1
 
 
+def test_changes_in_the_same_millisecond_stay_apart(monkeypatch):
+    """Номера записей совпадали, когда журнал полон: закрыв одну, программа теряла исходник другой."""
+    monkeypatch.setattr("nigimi.core.journal.KEEP", 20)
+    monkeypatch.setattr("nigimi.core.journal.time.time", lambda: 1000.0)
+    journal = Journal()
+    for i in range(30):
+        journal.close(journal.open("tweak", f"k{i}", before=None))
+    keep = [journal.open("dns", f"card{i}", before={"v4": [str(i)]}) for i in range(5)]
+    assert len(set(keep)) == 5
+    for i in range(30):
+        journal.close(journal.open("tweak", f"z{i}", before=None))
+    for i, ident in enumerate(keep):
+        entry = Journal().active("dns", f"card{i}")
+        assert entry["id"] == ident and entry["before"] == {"v4": [str(i)]}
+
+
 def test_journal_is_trimmed(monkeypatch):
     monkeypatch.setattr("nigimi.core.journal.KEEP", 20)
     journal = Journal()
@@ -67,3 +83,18 @@ def test_journal_is_trimmed(monkeypatch):
         journal.close(journal.open("tweak", f"z{i}", before=None))
     assert len(journal.entries()) <= 21
     assert journal.active("dns", "main")["id"] == keep
+
+
+def test_journal_keeps_binary_values_and_copies():
+    journal, before = Journal(), {"value": [b"\x01\xff", 3]}
+    journal.open("tweak", "binary", before=before)
+    before["value"][0] = b""  # чужая переменная журнал не портит
+    assert Journal().active("tweak", "binary")["before"] == {"value": [b"\x01\xff", 3]}
+
+
+def test_broken_journal_is_set_aside():
+    journal = Journal()
+    journal.open("tweak", "mouse", before=None)
+    journal._path.write_text("{обрыв", encoding="utf-8")
+    assert Journal().entries() == []
+    assert journal._path.with_name("journal.broken.json").read_text(encoding="utf-8") == "{обрыв"

@@ -98,5 +98,5 @@
  "hi_title": "欢迎", "hi_text": "Nigimi 为游戏让路：压住网络和后台程序，结束后再把一切恢复原样。", "hi_theme": "选择颜色", "hi_tray": "点叉会把窗口收到时钟旁的托盘。要完全退出，请用那里的图标。", "hi_go": "出发",
  "crash_restored": "上次 Nigimi 意外关闭，游戏模式的设置已恢复",
  "need_admin": "Nigimi 需要管理员权限：没有它，Windows 不允许控制网络和电源。\n\n请重新启动并点击“是”。",
-  "err_offline": "没有网络连接", "err_dns_dead": "通过此 DNS 无法打开网站，已恢复之前的设置", "err_engine_start": "网络助手未能启动", "err_engine_silent": "网络助手没有响应", "err_engine": "网络助手出错", "err_closing": "程序正在关闭"
+  "err_windows": "Windows 拒绝了此操作", "err_offline": "没有网络连接", "err_dns_dead": "通过此 DNS 无法打开网站，已恢复之前的设置", "err_engine_start": "网络助手未能启动", "err_engine_silent": "网络助手没有响应", "err_engine": "网络助手出错", "err_closing": "程序正在关闭"
 }

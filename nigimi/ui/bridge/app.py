@@ -12,9 +12,9 @@ from PySide6.QtWidgets import QFileDialog
 
 from ... import REPO, __version__
 from ...core import log, paths
-from ...core.i18n import tr
+from ...core.i18n import explain, tr
 from ...system import autostart, hotkeys, winapi
-from .base import Jobs, short
+from .base import Jobs
 
 LOG = log.get("app")
 PAGES = ("dashboard", "game", "network", "tweaks", "tools", "dns", "rollback", "settings")
@@ -179,7 +179,7 @@ class App(QObject):
         def fail(error: Exception) -> None:
             self._autostart_busy = False
             self.changed.emit()
-            self.toast.emit("bad", tr("autostart_fail", error=short(error)))
+            self.toast.emit("bad", tr("autostart_fail", error=explain(error)))
 
         self._jobs.run(autostart.enable if on else autostart.disable, finish, fail)
 

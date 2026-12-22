@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import json
 import locale
+import re
 import sys
 from functools import lru_cache
 
@@ -44,6 +45,15 @@ def use(code: str) -> str:
 
 def current() -> str:
     return _current
+
+
+def explain(error: Exception | str) -> str:
+    """Первая строка ошибки. Свои пояснения мы пишем по-русски, поэтому в других языках
+    остаётся то, что сказала сама Windows."""
+    text = (str(error).strip().splitlines() or ["?"])[0][:220]
+    if _current != "ru" and re.search("[а-яё]", text, re.IGNORECASE):
+        return getattr(error, "said", "") or tr("err_windows")
+    return text
 
 
 def tr(key: str, **values: object) -> str:

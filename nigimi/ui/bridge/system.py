@@ -9,11 +9,11 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 from ...core import log
 from ...core.config import Config
-from ...core.i18n import tr
+from ...core.i18n import explain, tr
 from ...net import dns
 from ...system import cleanup, power, tools, tweaks
 from ..models import DictListModel
-from .base import Jobs, short
+from .base import Jobs
 
 LOG = log.get("system")
 
@@ -72,7 +72,7 @@ class Tweaks(QObject):
 
         def fail(error: Exception) -> None:
             self._items.update(key, busy=False)
-            self.toast.emit("bad", tr("tweak_fail", name=tr(f"tw_{key}"), error=short(error)))
+            self.toast.emit("bad", tr("tweak_fail", name=tr(f"tw_{key}"), error=explain(error)))
             self.refresh()
 
         self._jobs.run(lambda: self._box.set(key, on), finish, fail)
@@ -187,7 +187,7 @@ class Cleanup(QObject):
 
         def fail(error: Exception) -> None:
             self._busy = ""
-            self.toast.emit("bad", short(error))
+            self.toast.emit("bad", explain(error))
             self.scan()
 
         self._jobs.run(work, finish, fail)
@@ -212,10 +212,11 @@ class Tools(QObject):
     changed = Signal()
     toast = Signal(str, str)
 
-    def __init__(self, jobs: Jobs, journal, parent: QObject | None = None) -> None:
+    def __init__(self, jobs: Jobs, journal, mode, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._jobs = jobs
         self._journal = journal
+        self._mode = mode
         self._items = DictListModel({"key": "", "icon": "", "danger": False, "busy": False}, "key", self)
         self._items.reset([{"key": tool.key, "icon": tool.icon, "danger": tool.danger} for tool in tools.TOOLS])
         self._plans = DictListModel({"key": "", "name": "", "current": False}, "key", self)
@@ -234,7 +235,7 @@ class Tools(QObject):
 
         def fail(error: Exception) -> None:
             self._mark(key, False)
-            self.toast.emit("bad", short(error))
+            self.toast.emit("bad", explain(error))
 
         self._jobs.run(tools.BY_KEY[key].job, finish, fail)
 
@@ -258,15 +259,24 @@ class Tools(QObject):
     @Slot(str)
     def setPlan(self, key: str) -> None:
         def work() -> None:
-            before = power.snapshot()
-            power.boost() if key == "max" else power.activate(key)
+            # во время игры нынешний план временный, а вернуть надо тот, что был до неё
+            before = self._mode.original_power()
+            fresh = self._journal.active("power", "plan") is None
+            ident = self._journal.open("power", "plan", before)
+            try:
+                power.boost() if key == "max" else power.activate(key)
+            except Exception:
+                if fresh:
+                    self._journal.drop(ident)
+                raise
+            self._mode.keep_power()
             self._journal.open("power", "plan", before, name=power.name(power.active()))
 
         def finish(_result) -> None:
             self.refreshPlans()
             self.toast.emit("ok", tr("plan_done"))
 
-        self._jobs.run(work, finish, lambda e: self.toast.emit("bad", short(e)))
+        self._jobs.run(work, finish, lambda e: self.toast.emit("bad", explain(e)))
 
     items = Property(QObject, lambda self: self._items, constant=True)
     plans = Property(QObject, lambda self: self._plans, constant=True)
@@ -321,7 +331,7 @@ class Dns(QObject):
             card = dns.adapter()
             return card, dns.current(card), bool(dns.manual(card)["v4"])
 
-        self._jobs.run(look, self._took, lambda e: self.toast.emit("warn", short(e)))
+        self._jobs.run(look, self._took, lambda e: self.toast.emit("warn", explain(e)))
 
     def _took(self, result: tuple[str, list[str], bool]) -> None:
         self._card, self._now, self._manual = result
@@ -352,7 +362,7 @@ class Dns(QObject):
         def fail(error: Exception) -> None:
             self._busy = ""
             self.changed.emit()
-            self.toast.emit("bad", short(error))
+            self.toast.emit("bad", explain(error))
 
         self._jobs.run(lambda: dns.measure_all(targets), finish, fail)
 
@@ -392,7 +402,7 @@ class Dns(QObject):
 
         def fail(error: Exception) -> None:
             self._busy = ""
-            self.toast.emit("bad", tr("dns_fail", error=short(error)))
+            self.toast.emit("bad", tr("dns_fail", error=explain(error)))
             self.refresh()
 
         self._jobs.run(work, finish, fail)
@@ -478,7 +488,7 @@ class Rollback(QObject):
 
         def fail(error: Exception) -> None:
             self._items.update(ident, busy=False)
-            self.toast.emit("bad", tr("rb_fail", error=short(error)))
+            self.toast.emit("bad", tr("rb_fail", error=explain(error)))
 
         self._jobs.run(lambda: undo_entry(self._journal, entry), finish, fail)
 

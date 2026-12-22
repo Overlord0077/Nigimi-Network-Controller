@@ -7,11 +7,11 @@ from PySide6.QtCore import Property, QObject, QSortFilterProxyModel, QUrl, Signa
 
 from ...core import log
 from ...core.config import Config
-from ...core.i18n import tr
+from ...core.i18n import explain, tr
 from ...net.client import EngineClient
 from ...system import procs, winapi
 from ..models import DictListModel
-from .base import Jobs, short
+from .base import Jobs
 
 LOG = log.get("net")
 EMPTY = {"muted": [], "limited": [], "driver": False, "errors": {}}
@@ -107,7 +107,7 @@ class Net(QObject):
         def fail(error: Exception) -> None:
             self._busy -= 1
             self.changed.emit()
-            self.toast.emit("bad", tr("net_fail", error=short(error)))
+            self.toast.emit("bad", tr("net_fail", error=explain(error)))
 
         self._jobs.run(lambda: self.client.apply(self._merged()), finish, fail)
 
@@ -116,7 +116,7 @@ class Net(QObject):
         errors = {path.lower(): text for path, text in result.get("errors", {}).items()}
         self._refresh_rules(errors)
         for text in set(errors.values()):
-            self.toast.emit("bad", tr("net_rule_fail", error=short(text)))
+            self.toast.emit("bad", tr("net_rule_fail", error=explain(text)))
 
     def _title(self, path: str) -> str:
         key = path.lower()
@@ -134,7 +134,7 @@ class Net(QObject):
     def _refresh_rules(self, errors: dict[str, str] | None = None) -> None:
         errors = errors or {}
         mine = set(self._mine)
-        rows = [self._row(rule["path"], rule, rule["path"].lower() not in mine, short(errors[rule["path"].lower()])
+        rows = [self._row(rule["path"], rule, rule["path"].lower() not in mine, explain(errors[rule["path"].lower()])
                 if rule["path"].lower() in errors else "") for rule in self._merged()]
         rows.sort(key=lambda r: (r["inGame"], not r["mute"], r["name"].lower()))
         self._rules.reset(rows)
@@ -205,7 +205,7 @@ class Net(QObject):
             return
         self._watching = on
         self._jobs.run(lambda: self.client.watch(on),
-                       fail=lambda e: self.toast.emit("bad", tr("net_fail", error=short(e))))
+                       fail=lambda e: self.toast.emit("bad", tr("net_fail", error=explain(e))))
 
     def _from_engine(self, message: dict) -> None:
         """Приходит из потока чтения канала."""
@@ -216,7 +216,7 @@ class Net(QObject):
             self._jobs.ui(lambda: self._limiter_failed(message.get("error", "")))
         elif kind == "lost":
             self._jobs.run(self.client.restore, self._restored,
-                           lambda e: self.toast.emit("bad", tr("net_fail", error=short(e))))
+                           lambda e: self.toast.emit("bad", tr("net_fail", error=explain(e))))
 
     def _restored(self, result: dict) -> None:
         self._applied(result)
@@ -224,7 +224,7 @@ class Net(QObject):
 
     def _limiter_failed(self, error: str) -> None:
         self._driver = False
-        self.toast.emit("bad", tr("net_limit_fail", error=short(error)))
+        self.toast.emit("bad", tr("net_limit_fail", error=explain(error)))
         self.changed.emit()
 
     def _take(self, apps: list[dict]) -> None:

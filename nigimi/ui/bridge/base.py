@@ -51,9 +51,3 @@ class Jobs(QObject):
     def close(self) -> None:
         self._closed = True
         self._pool.shutdown(wait=True, cancel_futures=True)
-
-
-def short(error: Exception | str) -> str:
-    """Первая строка ошибки: длинные простыни человеку ни к чему."""
-    text = str(error).strip().splitlines()
-    return (text[0] if text else "?")[:220]
