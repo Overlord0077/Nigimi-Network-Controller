@@ -17,7 +17,17 @@ from ...system import autostart, hotkeys, winapi
 from .base import Jobs
 
 LOG = log.get("app")
-PAGES = ("dashboard", "game", "network", "tweaks", "tools", "dns", "rollback", "settings")
+PAGES = ("dashboard", "game", "profiles", "check", "network", "tweaks", "files", "tools", "rollback", "settings")
+
+
+def _tab(page: str, notify: Signal) -> Property:
+    """Открытая вкладка страницы. Помнится, пока программа работает."""
+    def write(self, key: str) -> None:
+        if self._tabs[page] != key:
+            self._tabs[page] = key
+            self.pageChanged.emit()
+
+    return Property(str, lambda self: self._tabs[page], write, notify=notify)
 
 
 def version_key(text: str) -> tuple:
@@ -63,6 +73,7 @@ class App(QObject):
         self._autostart_busy = False
         self._key_errors: dict[str, str] = {}
         self._page = "dashboard"
+        self._tabs = {"settings": "main", "game": "mode", "network": "programs", "tools": "tools", "files": "clean", "check": "check"}
         self._update = ("", "")
         self._state = ("idle", "", "")
         for source in (game, net):
@@ -90,6 +101,19 @@ class App(QObject):
         if page in PAGES and page != self._page:
             self._page = page
             self.pageChanged.emit()
+
+    @Slot(str, str)
+    def open(self, page: str, tab: str = "") -> None:
+        """Открывает страницу сразу на нужной вкладке."""
+        if tab and page in self._tabs:
+            self._tabs[page] = tab
+        self._page = page if page in PAGES else self._page
+        self.pageChanged.emit()
+
+    @Slot(str)
+    def copy(self, text: str) -> None:
+        QGuiApplication.clipboard().setText(text)
+        self.toast.emit("ok", tr("copied"))
 
     @Slot()
     def hide(self) -> None:
@@ -196,6 +220,12 @@ class App(QObject):
         self.changed.emit()
 
     page = Property(str, lambda self: self._page, _set_page, notify=pageChanged)
+    settingsTab = _tab("settings", pageChanged)
+    gameTab = _tab("game", pageChanged)
+    networkTab = _tab("network", pageChanged)
+    toolsTab = _tab("tools", pageChanged)
+    filesTab = _tab("files", pageChanged)
+    checkTab = _tab("check", pageChanged)
     version = Property(str, lambda self: __version__, constant=True)
     shortVersion = Property(str, lambda self: ".".join(__version__.split(".")[:2]), constant=True)
     repo = Property(str, lambda self: f"https://github.com/{REPO}", constant=True)

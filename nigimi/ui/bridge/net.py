@@ -137,11 +137,10 @@ class Net(QObject):
 
     def _title(self, path: str) -> str:
         key = path.lower()
-        if key not in self._titles:
-            exe = key.rsplit("\\", 1)[-1]
-            known = procs.KNOWN.get(exe)
-            self._titles[key] = known[0] if known else (winapi.file_title(path) or exe.removesuffix(".exe"))
-        return self._titles[key]
+        name = self._titles.get(key) or procs.title(key.rsplit("\\", 1)[-1], path)
+        if winapi.may_open(path):  # имя запущенной игры узнаем полностью, когда она закроется
+            self._titles[key] = name
+        return name
 
     def _row(self, path: str, rule: dict | None, in_game: bool, error: str = "") -> dict:
         rule = rule or {}

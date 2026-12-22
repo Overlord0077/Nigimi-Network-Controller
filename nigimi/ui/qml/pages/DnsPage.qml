@@ -8,8 +8,11 @@ Item {
 
     PageHead {
         id: head
-        title: "DNS"
+        title: Tr.s.nav_network
         text: Tr.s.dns_text
+        tabs: [{ key: "programs", icon: "list-checks", text: Tr.s.net_tab_programs }, { key: "link", icon: "route", text: Tr.s.net_tab_link }, { key: "dns", icon: "waypoints", text: "DNS" }]
+        tab: App.networkTab
+        onPicked: (key) => App.networkTab = key
         NeonButton { kind: "solid"; icon: "gauge"; busy: Dns.busy === "measure"; enabled: Dns.busy === ""; text: Dns.busy === "measure" ? Tr.s.dns_measuring : Tr.s.dns_measure; onClicked: Dns.measure() }
     }
     ListView {
@@ -55,18 +58,10 @@ Item {
                 anchors { left: parent.left; leftMargin: 366; right: tags.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
                 height: 20
                 visible: row.measured
-                Rectangle {
-                    id: track
+                Meter {
                     anchors { left: parent.left; right: value.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
-                    height: 6; radius: 3; color: Theme.well; border.width: 1; border.color: Theme.line
-                    NeonRect {
-                        height: 6; radius: 3; stroke: 0; lineAlpha: 0; spread: 6; glow: 0.5
-                        width: row.ms < 0 ? 0 : Math.max(6, track.width * Math.min(1, row.ms / 120))
-                        Behavior on width { NumberAnimation { duration: 600; easing.type: Easing.OutCubic } }
-                        readonly property color tint: row.ms < 40 ? Theme.ok : (row.ms < 80 ? Theme.warn : Theme.mute)
-                        colorA: tint; colorB: tint; fillA: tint; fillB: tint
-                        visible: row.ms >= 0
-                    }
+                    value: row.ms < 0 ? 0 : row.ms / 120
+                    tone: row.ms < 40 ? Theme.ok : (row.ms < 80 ? Theme.warn : Theme.mute)
                 }
                 Label { id: value; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 72; horizontalAlignment: Text.AlignRight; font.family: Theme.display; font.pixelSize: 15; color: row.ms < 0 ? Theme.mute : Theme.text; text: row.ms < 0 ? Tr.s.dns_silent : Fmt.ms(row.ms) + " " + Tr.s.u_ms }
             }

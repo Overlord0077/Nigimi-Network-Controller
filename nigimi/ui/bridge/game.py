@@ -15,7 +15,7 @@ from ..models import DictListModel
 from .base import Jobs
 
 LOG = log.get("game")
-ICONS = {"power": "zap", "windows": "gamepad-2", "eco": "leaf", "updates": "cloud-download", "net": "wifi"}
+ICONS = {"power": "zap", "windows": "gamepad-2", "eco": "leaf", "memory": "memory-stick", "updates": "cloud-download", "net": "wifi"}
 SEGMENT = 12.0  # длина одного отрезка замера, секунд
 SETTLE = 2.5  # даём Windows успокоиться после переключения
 
@@ -119,8 +119,9 @@ class Game(QObject):
 
         def look():
             found = self._detector.find()
+            winapi.keep_closed(games.rooms(found, self._library))
             if self.mode.active:
-                self.mode.calm_new()
+                self.mode.keep()
             return found
 
         def failed(_error: Exception) -> None:
@@ -166,7 +167,7 @@ class Game(QObject):
             if key in seen or key in ignored:
                 continue
             seen.add(key)
-            rows.append({"key": key, "name": game.name, "path": game.exe, "source": game.source,
+            rows.append({"key": key, "name": game.name, "path": game.art or game.exe, "source": game.source,
                          "running": bool(self._current) and self._current[2] == game.name})
         self._games.reset(rows)
         self.changed.emit()
@@ -328,6 +329,10 @@ class Game(QObject):
         self._timer.stop()
         self._bench_stop.set()
         self.mode.stop()
+
+    @property
+    def library(self) -> list[games.Game]:
+        return self._library
 
     @property
     def current(self) -> tuple[int, str, str] | None:

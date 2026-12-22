@@ -17,7 +17,11 @@ LOG = log.get("app")
 UI = Path(__file__).resolve().parent / "ui"
 APP_ID = "Overlord0077.Nigimi"
 SMALLEST = 1120, 660  # меньше окно не бывает, так же в Main.qml
-HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free"}
+HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free", "strip": "hotkey_strip",
+           "lag": "hotkey_lag"}
+# эти настройки меняют то, что лежит поверх экрана
+LOOKS = {"mini_visible", "mini_game", "strip_spot", "strip_spots", "strip_items", "strip_fps", "strip_column",
+         "strip_scale"}
 
 
 def run(args: list[str]) -> int:
@@ -60,7 +64,8 @@ class Program:
         from .core.config import Config
         from .core.journal import Journal
         from .ui import mark
-        from .ui.bridge import app, base, game, net, settings, stats, system
+        from .ui.bridge import (app, base, check, files, game, lag, link, net, overlay, profiles, settings, startup, stats,
+                                system)
         from .ui.tray import Tray
 
         QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
@@ -89,17 +94,27 @@ class Program:
         self.net = net.Net(self.config, self.jobs)
         self.game = game.Game(self.config, self.jobs, self.journal, self.net)
         self.app = app.App(self.jobs, self.game, self.net, self.settings)
+        self.lag = lag.Lag(self.config, self.jobs, self.stats, self.game)
+        self.link = link.Link(self.jobs, self.stats, self.game)
+        self.overlay = overlay.Overlay(self.config, self.settings, lambda: self.game.current)
         self.tweaks = system.Tweaks(self.jobs, self.journal)
         self.cleanup = system.Cleanup(self.jobs)
         self.tools = system.Tools(self.jobs, self.journal, self.game.mode)
         self.dns = system.Dns(self.config, self.jobs, self.journal)
         self.rollback = system.Rollback(self.jobs, self.journal)
+        self.profiles = profiles.Profiles(self.jobs, self.journal, self.stats)
+        self.check = check.Check(self.jobs, self.app, self.stats, self.game, self.profiles, self.tweaks)
+        self.files = files.Files(self.jobs, self.game)
+        self.startup = startup.Startup(self.jobs, self.journal)
         self.names = {"Settings": self.settings, "Lang": self.lang, "App": self.app, "Stats": self.stats,
                       "Net": self.net, "Game": self.game, "Tweaks": self.tweaks, "Cleanup": self.cleanup,
-                      "Tools": self.tools, "Dns": self.dns, "Journal": self.rollback}
+                      "Tools": self.tools, "Dns": self.dns, "Journal": self.rollback, "Lag": self.lag,
+                      "Link": self.link, "Overlay": self.overlay, "Profiles": self.profiles, "Check": self.check,
+                      "Files": self.files, "Startup": self.startup}
         self.engine = None
         self.window = None
         self.mini = None
+        self.strip = None
         self.hud = None
         self.hotkeys = None
         self.bells = None
@@ -108,18 +123,23 @@ class Program:
         self._connect()
 
     def _connect(self) -> None:
-        for source in (self.net, self.game, self.tweaks, self.cleanup, self.tools, self.dns, self.rollback):
+        for source in (self.net, self.game, self.tweaks, self.cleanup, self.tools, self.dns, self.rollback, self.lag,
+                       self.link, self.profiles, self.check, self.files, self.startup):
             source.toast.connect(self.app.toast)
         self.app.toast.connect(self._to_tray)
         self.app.hideWanted.connect(self.hide)
         self.app.showWanted.connect(self.show)
         self.app.quitWanted.connect(self.quit)
-        self.app.miniWanted.connect(lambda: self.settings.change("mini_visible", not self.config["mini_visible"]))
+        self.app.miniWanted.connect(self._toggle_mini)
+        self.overlay.changed.connect(self._look)
+        self.lag.say.connect(self._hud)
         self.app.keysPaused.connect(self._pause_keys)
         self.settings.updated.connect(self._setting)
         self.rollback.reverted.connect(self.tweaks.refresh)
         self.rollback.reverted.connect(self.dns.refresh)
         self.rollback.reverted.connect(self.tools.refreshPlans)
+        self.rollback.reverted.connect(self.profiles.refresh)
+        self.rollback.reverted.connect(self.startup.refresh)
         self.qt.commitDataRequest.connect(lambda _manager: self.close())
         self.qt.aboutToQuit.connect(self.close)
 
@@ -151,8 +171,7 @@ class Program:
             self._set_keys()
             self.jobs.run(autostart.enabled, lambda on: self.settings.change("autostart", on))
         self.app.auto_update(self.config["check_updates"])
-        if self.config["mini_visible"]:
-            self._mini(True)
+        self.overlay.start()
 
     def _recovered(self, happened: bool) -> None:
         if happened:
@@ -234,7 +253,35 @@ class Program:
         window.setPosition(area.x() + (area.width() - window.width()) // 2,
                            area.y() + (area.height() - window.height()) // 2)
 
+    def _toggle_mini(self) -> None:
+        on = not self.config["mini_visible"]
+        self.settings.change("mini_visible", on)
+        if on and self.mini is not None and not self.mini.isVisible():
+            self.app.toast.emit("info", tr("mini_waits"))
+
+    def _look(self) -> None:
+        """Поверх игры лежит тонкая полоска, поверх рабочего стола мини-панель."""
+        mode = self.overlay.mode
+        self.stats.see(self.overlay.playing, self.overlay.hertz)
+        self.stats.watch("mini", bool(mode))
+        self._mini(mode == "panel")
+        if mode == "strip" and self.strip is None:
+            self.strip = self._load("Strip.qml")
+        if self.strip is not None:
+            if self.strip.isVisible() != (mode == "strip"):
+                self.strip.setVisible(mode == "strip")
+            if mode == "strip":
+                self.overlay.place(int(self.strip.winId()))
+
+    def _covers_us(self) -> bool:
+        """Мини-панель легла бы на открытое окно Nigimi и закрыла его кнопки."""
+        window = self.window
+        return (window is not None and window.isVisible() and window.isActive()
+                and self.mini.frameGeometry().intersects(window.frameGeometry()))
+
     def _mini(self, on: bool) -> None:
+        from PySide6.QtCore import Qt
+
         if on and self.mini is None:
             self.mini = self._load("MiniPanel.qml")
             self.mini.placed.connect(lambda x, y: self.config.__setitem__("mini_pos", [x, y]))
@@ -245,8 +292,13 @@ class Program:
                 place = [area.right() - self.mini.width() - 8, area.top() + 8]
             self.mini.setPosition(int(place[0]), int(place[1]))
         if self.mini is not None:
-            self.mini.setVisible(on)
-        self.stats.watch("mini", on)
+            on = on and not self._covers_us()
+            # в игре мышь проходит сквозь панель, а на рабочем столе её по-прежнему таскают
+            through = Qt.WindowType.WindowTransparentForInput
+            if bool(self.mini.flags() & through) != self.overlay.playing:
+                self.mini.setFlag(through, self.overlay.playing)
+            if self.mini.isVisible() != on:
+                self.mini.setVisible(on)
 
     def _hud(self, icon: str, text: str, tone: str) -> None:
         """Короткая надпись поверх экрана: ответ на горячую клавишу, когда окна не видно."""
@@ -256,7 +308,8 @@ class Program:
             self.hud = self._load("Hud.qml")
         area = self.qt.primaryScreen().availableGeometry()
         self.hud.say(icon, text, tone)
-        self.hud.setPosition(area.x() + (area.width() - self.hud.width()) // 2, area.y() + 48)
+        if not (self.overlay.playing and self.overlay.place(int(self.hud.winId()), "t", 60)):
+            self.hud.setPosition(area.x() + (area.width() - self.hud.width()) // 2, area.y() + 48)
 
     def _to_tray(self, kind: str, text: str) -> None:
         """Плохие новости видны, даже если окно спрятано."""
@@ -272,6 +325,8 @@ class Program:
             self.tray.refresh()
             self.dns.relabel()
             self.rollback.relabel()
+            for part in (self.lag, self.link, self.profiles, self.check, self.files):
+                part.relabel()
             self._set_keys()
         elif key == "stealth":
             self.tray.show(not self.config["stealth"])
@@ -279,8 +334,10 @@ class Program:
             self._set_keys()
         elif key == "check_updates":
             self.app.auto_update(self.config["check_updates"])
-        elif key == "mini_visible":
-            self._mini(self.config["mini_visible"])
+        elif key in LOOKS:
+            self.overlay.look()
+        elif key == "box":
+            self.lag.set_on()
 
     def _set_keys(self) -> None:
         if self.hotkeys is None:
@@ -305,13 +362,28 @@ class Program:
         elif name == "free":
             self.net.clearAll()
             self._hud("shield-off", tr("net_all_cleared"), "#1fe0ff")
+        elif name == "strip":
+            self._move_strip()
+        elif name == "lag":
+            self.lag.ask()
+
+    def _move_strip(self) -> None:
+        """Мышь сквозь полоску проходит, поэтому переставляют её клавишей."""
+        if not self.config["mini_visible"]:
+            self.settings.change("mini_visible", True)
+            return
+        if not self.overlay.playing or self.config["mini_game"] != "strip":
+            self.settings.change("mini_visible", False)
+            return
+        if self.overlay.move_on() == "off":
+            self._hud("eye-off", tr("strip_hidden", key=self.config["hotkey_strip"]), "#9aa5c4")
 
     # --- выход ----------------------------------------------------------------------------
 
     def quit(self) -> None:
         if self._closing:
             return
-        for window in (self.window, self.mini, self.hud):
+        for window in (self.window, self.mini, self.strip, self.hud):
             if window is not None:
                 window.hide()
         self.close()
@@ -323,7 +395,8 @@ class Program:
             return
         self._closing = True
         self.tray.show(False)
-        for job in (self.hotkeys and self.hotkeys.close, self.game.close, self.net.close, self.stats.close,
+        for job in (self.hotkeys and self.hotkeys.close, self.overlay.close, self.lag.close, self.link.close,
+                    self.check.stop, self.files.close, self.game.close, self.net.close, self.stats.close,
                     self.jobs.close, self.bells and self.bells.close):
             if job:
                 try:
@@ -337,7 +410,7 @@ class Program:
         if self.engine is not None:
             import shiboken6
 
-            self.window = self.mini = self.hud = None
+            self.window = self.mini = self.strip = self.hud = None
             shiboken6.delete(self.engine)
             self.engine = None
 

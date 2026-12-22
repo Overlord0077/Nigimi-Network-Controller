@@ -16,7 +16,10 @@ from . import __version__
 from .core import paths
 from .system import winapi
 
-PAGES = ("dashboard", "game", "network", "tweaks", "tools", "dns", "rollback", "settings")
+PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "profiles", "check", "check:memory", "network:programs",
+         "network:link", "network:dns", "tweaks", "files:clean", "files:disk", "files:games", "tools:tools", "tools:startup",
+         "rollback", "settings:main", "settings:mini", "settings:keys")
+SLOW = ("game", "network", "files", "tools", "profiles", "check:memory")  # этим страницам нужно время собрать данные
 
 
 class Report:
@@ -102,10 +105,11 @@ def run(folder: str) -> int:
                 "tray": QSystemTrayIcon.isSystemTrayAvailable(), "scale": program.window.devicePixelRatio()}
 
     def pages() -> int:
-        for page in PAGES:
-            program.app.page = page
-            wait(2.2 if page in ("network", "tools", "game") else 1.2)
-            _need(program.window.grabWindow().save(str(out / f"{page}.png")), f"снимок {page}")
+        for place in PAGES:
+            page, _, tab = place.partition(":")
+            program.app.open(page, tab)
+            wait(2.2 if place.startswith(SLOW) else 1.2)
+            _need(program.window.grabWindow().save(str(out / f"{place.replace(':', '-')}.png")), f"снимок {place}")
         return len(PAGES)
 
     def frames() -> dict:
@@ -119,6 +123,76 @@ def run(folder: str) -> int:
         found = record.finish()
         _need(found.fps > 5, f"кадры не посчитались: {found}")
         return {"fps": round(found.fps, 1), "low": round(found.low, 1), "count": found.count}
+
+    def live() -> dict:
+        """Живой счётчик для полоски: как скоро появляется первая цифра и идёт ли она дальше."""
+        import os
+
+        began, first, seen = time.monotonic(), 0.0, []
+        meter = fps.Live(os.getpid())
+        try:
+            while time.monotonic() - began < 9:
+                wait(0.5)
+                now = meter.read()
+                seen.append(round(now.fps, 1))
+                if now.fps > 0 and not first:
+                    first = round(time.monotonic() - began, 1)
+        finally:
+            meter.stop()
+        _need(first and seen[-1] > 5, f"живой счётчик молчит: {seen}")
+        return {"first": first, "fps": seen}
+
+    def checkup() -> list:
+        """Проверка компьютера целиком, со страницы."""
+        program.app.open("check", "check")
+        program.check.run()
+        for _ in range(180):
+            wait(0.5)
+            if program.check._state == "done":
+                break
+        _need(program.check._state == "done", "проверка не закончилась")
+        wait(1)
+        program.window.grabWindow().save(str(out / "check-done.png"))
+        return [f"{row['level']}: {row['title']} | {row['text']}" for row in program.check._rows.rows()]
+
+    def link() -> dict:
+        program.app.open("network", "link")
+        program.link.check()
+        for _ in range(120):
+            wait(0.5)
+            if program.link._state["state"] != "running":
+                break
+        wait(0.6)
+        program.window.grabWindow().save(str(out / "link-done.png"))
+        return {"state": program.link._state, "hops": program.link._hops.rows()}
+
+    def strip() -> dict:
+        """Полоска: размер по цифрам, поверх всех, а мышь проходит насквозь."""
+        import ctypes
+        from ctypes import wintypes as w
+
+        from .system import screen
+
+        window = program._load("Strip.qml")
+        window.setVisible(True)
+        wait(1.5)
+        window.grabWindow().save(str(out / "strip.png"))
+        handle = int(window.winId())
+        area = screen.monitors()[0]
+        size = screen.size_of(handle)
+        screen.pin(handle, *screen.corner("t", area, size, 8))
+        wait(0.3)
+        place = w.RECT()
+        winapi.user32.GetWindowRect(w.HWND(handle), ctypes.byref(place))
+        winapi.user32.WindowFromPoint.argtypes = [w.POINT]
+        winapi.user32.WindowFromPoint.restype = w.HWND
+        under = winapi.user32.WindowFromPoint(w.POINT((place.left + place.right) // 2, (place.top + place.bottom) // 2))
+        style = winapi.user32.GetWindowLongW(w.HWND(handle), -20)
+        window.setVisible(False)
+        _need(under != handle, "полоска перехватывает мышь")
+        _need(style & 0x20 and style & 0x8, f"стиль окна {style:#x}: не прозрачно для мыши или не поверх всех")
+        _need(place.top == area.top + 8 and abs(place.left + place.right - area.left - area.right) <= 2, f"место {place.left}, {place.top}")
+        return {"size": size, "style": hex(style & 0xFFFFFFFF)}
 
     def game() -> dict:
         from .system import power
@@ -175,7 +249,7 @@ def run(folder: str) -> int:
         program.hud.grabWindow().save(str(out / "hud.png"))
         return "ok"
 
-    for job in (window, pages, frames, resize, game, mini, cost):
+    for job in (window, pages, frames, live, resize, game, checkup, link, strip, mini, cost):
         report.check(job.__name__, job)
     report.data["qml_warnings"] = warnings
     report.data["key_errors"] = program.app._key_errors

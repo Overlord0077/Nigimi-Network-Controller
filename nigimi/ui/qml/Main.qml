@@ -17,16 +17,19 @@ Window {
     readonly property var pages: [
         { key: "dashboard", icon: "layout-dashboard" },
         { key: "game", icon: "swords" },
+        { key: "profiles", icon: "gamepad-2" },
+        { key: "check", icon: "stethoscope" },
         { key: "network", icon: "network" },
         { key: "tweaks", icon: "sliders-horizontal" },
+        { key: "files", icon: "folder-search" },
         { key: "tools", icon: "wrench" },
-        { key: "dns", icon: "waypoints" },
         { key: "rollback", icon: "history" },
         { key: "settings", icon: "settings" }
     ]
     readonly property var sources: ({
-        "dashboard": "pages/Dashboard.qml", "game": "pages/GamePage.qml", "network": "pages/NetworkPage.qml",
-        "tweaks": "pages/TweaksPage.qml", "tools": "pages/ToolsPage.qml", "dns": "pages/DnsPage.qml",
+        "dashboard": "pages/Dashboard.qml", "game": "pages/GamePage.qml", "profiles": "pages/ProfilesPage.qml",
+        "check": "pages/CheckPage.qml", "network": "pages/NetPage.qml", "tweaks": "pages/TweaksPage.qml",
+        "files": "pages/FilesPage.qml", "tools": "pages/ToolsPage.qml",
         "rollback": "pages/RollbackPage.qml", "settings": "pages/SettingsPage.qml"
     })
     readonly property bool wide: visibility === Window.Maximized || visibility === Window.FullScreen

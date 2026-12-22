@@ -10,9 +10,11 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QImage, QPainter
+from PySide6.QtGui import QBrush, QColor, QImage, QPainter
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtSvg import QSvgRenderer
+
+from ..system import winapi
 
 FOLDER = Path(__file__).resolve().parent / "icons"
 
@@ -70,7 +72,7 @@ def exe_image(path: str, side: int) -> QImage | None:
 
 
 class AppIcons(QQuickImageProvider):
-    """image://exe/<путь к программе>. Если значка нет, рисует первую букву имени."""
+    """image://exe/<путь к программе или картинке>|<имя>. Если значка нет, рисует первую букву имени."""
 
     PALETTE = ("#1fe0ff", "#8b5cff", "#ff2f8e", "#35ffa4", "#ffc24b", "#ff7a59")
 
@@ -81,17 +83,39 @@ class AppIcons(QQuickImageProvider):
 
     def requestImage(self, ident: str, size: QSize, wanted: QSize) -> QImage:
         side = max(wanted.width(), wanted.height(), 16)
-        path = unquote(ident)
-        key = (path.lower(), side)
+        path, _, title = ident.partition("|")
+        path, title = unquote(path), unquote(title)
+        key = (f"{path}|{title}".lower(), side)
         with self._lock:
             ready = self._cache.get(key)
+        if ready is None and not winapi.may_open(path):
+            return self._letter(title or path, side)  # игра идёт: за значком в её папку не ходим
         if ready is None:
-            ready = exe_image(path, side) or self._letter(path, side)
+            ready = self._picture(path, side) or exe_image(path, side) or self._letter(title or path, side)
             with self._lock:
                 if len(self._cache) > 400:
                     self._cache.clear()
                 self._cache[key] = ready
         return ready
+
+    @staticmethod
+    def _picture(path: str, side: int) -> QImage | None:
+        """Картинка из библиотеки Steam со скруглёнными углами."""
+        if not path.lower().endswith((".jpg", ".png")):
+            return None
+        source = QImage(path)
+        if source.isNull():
+            return None
+        image = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(source.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                              Qt.TransformationMode.SmoothTransformation)))
+        painter.drawRoundedRect(QRectF(0, 0, side, side), side * 0.22, side * 0.22)
+        painter.end()
+        return image
 
     def _letter(self, path: str, side: int) -> QImage:
         name = path.replace("\\", "/").rsplit("/", 1)[-1] or "?"

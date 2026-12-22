@@ -4,9 +4,26 @@ import "../components"
 Item {
     id: page
     readonly property int gap: Theme.gap
-    PageHead { id: head; title: Tr.s.nav_settings; text: Tr.s.set_text }
+    PageHead {
+        id: head
+        title: Tr.s.nav_settings
+        text: Tr.s.set_text
+        tabs: [{ key: "main", icon: "settings", text: Tr.s.set_tab_main }, { key: "mini", icon: "picture-in-picture-2", text: Tr.s.mini },
+               { key: "keys", icon: "keyboard", text: Tr.s.set_tab_keys }]
+        tab: App.settingsTab
+        onPicked: (key) => App.settingsTab = key
+    }
+    MiniSettings {
+        visible: App.settingsTab === "mini"
+        anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 8; bottom: parent.bottom }
+    }
+    KeySettings {
+        visible: App.settingsTab === "keys"
+        anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 8; bottom: parent.bottom }
+    }
     Scroller {
         id: scroll
+        visible: App.settingsTab === "main"
         anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: -4; bottom: parent.bottom; leftMargin: -20; rightMargin: -20 }
         pad: 20
         spacing: page.gap
@@ -103,24 +120,10 @@ Item {
                             } }
                         OptionRow { icon: "sparkles"; title: Tr.s.set_motion; text: Tr.s.set_motion_text
                             NeonSwitch { checked: Settings.animations; label: Tr.s.set_motion; onToggled: (v) => Settings.set("animations", v) } }
-                        OptionRow { icon: "picture-in-picture-2"; title: Tr.s.mini; text: Tr.s.set_mini_text; divider: false
-                            NeonSlider { width: 96; anchors.verticalCenter: parent.verticalCenter; visible: Settings.miniVisible; from: 0.35; to: 1; value: Settings.miniOpacity; onMoved: Settings.set("mini_opacity", value) }
-                            NeonSwitch { anchors.verticalCenter: parent.verticalCenter; checked: Settings.miniVisible; label: Tr.s.mini; onToggled: App.toggleMini() } }
-                    }
-                }
-                Card {
-                    width: parent.width
-                    height: keyList.implicitHeight + 24
-                    padding: 12
-                    Column {
-                        id: keyList
-                        anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
-                        OptionRow { icon: "keyboard"; title: Tr.s.key_show; text: App.keyErrors.show || ""
-                            KeyField { width: page.width < 900 ? 164 : 190; value: Settings.hotkeyShow; error: App.keyErrors.show || ""; onPicked: (v) => Settings.set("hotkey_show", v) } }
-                        OptionRow { icon: "swords"; title: Tr.s.key_game; text: App.keyErrors.game || ""
-                            KeyField { width: page.width < 900 ? 164 : 190; value: Settings.hotkeyGame; error: App.keyErrors.game || ""; onPicked: (v) => Settings.set("hotkey_game", v) } }
-                        OptionRow { icon: "shield-off"; title: Tr.s.key_free; text: App.keyErrors.free || ""; divider: false
-                            KeyField { width: page.width < 900 ? 164 : 190; value: Settings.hotkeyFree; error: App.keyErrors.free || ""; onPicked: (v) => Settings.set("hotkey_free", v) } }
+                        OptionRow { icon: "picture-in-picture-2"; title: Tr.s.mini; text: Tr.s.set_mini_text
+                            NeonSwitch { checked: Settings.miniVisible; label: Tr.s.mini; onToggled: App.toggleMini() } }
+                        OptionRow { icon: "activity"; title: Tr.s.set_box; text: Tr.s.set_box_text; divider: false
+                            NeonSwitch { checked: Settings.box; label: Tr.s.set_box; onToggled: (v) => Settings.set("box", v) } }
                     }
                 }
             }

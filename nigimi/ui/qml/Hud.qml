@@ -24,7 +24,7 @@ Window {
     SequentialAnimation {
         id: play
         NumberAnimation { target: body; property: "opacity"; to: 1; duration: 140 }
-        PauseAnimation { duration: 1500 }
+        PauseAnimation { duration: Math.max(1500, 70 * hud.text.length) }
         NumberAnimation { target: body; property: "opacity"; to: 0; duration: 320 }
         ScriptAction { script: hud.visible = false }
     }

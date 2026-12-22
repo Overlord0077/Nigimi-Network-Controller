@@ -33,7 +33,7 @@ Item {
                 kind: "outline"
                 icon: "timer"
                 text: Tr.s.dash_bench
-                onClicked: { App.page = "game" }
+                onClicked: { App.open("game", "mode") }
             }
             NeonButton {
                 compact: true
@@ -169,7 +169,7 @@ Item {
                 kind: "quiet"; compact: true
                 icon: "plus"
                 text: Tr.s.dash_add
-                onClicked: App.page = "network"
+                onClicked: App.open("network", "programs")
             }
         }
         Column {

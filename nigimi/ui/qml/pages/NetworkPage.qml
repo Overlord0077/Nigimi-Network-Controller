@@ -16,6 +16,9 @@ Item {
         id: head
         title: Tr.s.nav_network
         text: Tr.s.net_text
+        tabs: [{ key: "programs", icon: "list-checks", text: Tr.s.net_tab_programs }, { key: "link", icon: "route", text: Tr.s.net_tab_link }, { key: "dns", icon: "waypoints", text: "DNS" }]
+        tab: App.networkTab
+        onPicked: (key) => App.networkTab = key
         NeonButton { icon: "plus"; text: Tr.s.net_add; onClicked: { var path = App.pickProgram("net"); if (path !== "") page.open = path } }
         NeonButton { icon: "shield-off"; tone: Theme.mute; enabled: Net.ruleCount > 0; busy: Net.busy; text: Tr.s.net_free_all; onClicked: Net.clearAll() }
     }

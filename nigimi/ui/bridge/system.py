@@ -11,7 +11,7 @@ from ...core import log
 from ...core.config import Config
 from ...core.i18n import explain, tr
 from ...net import dns
-from ...system import cleanup, power, tools, tweaks
+from ...system import cleanup, power, profiles, startup, tools, tweaks, winapi
 from ..models import DictListModel
 from .base import Jobs
 
@@ -124,7 +124,7 @@ class Cleanup(QObject):
         self._scanned = False
         self._known = {item.key: item for item in cleanup.items()}
         self._items = DictListModel({"key": "", "icon": "", "size": 0.0, "files": 0, "checked": True, "mode": "",
-                                     "confirm": False}, "key", self)
+                                     "confirm": False, "busy": False}, "key", self)
         self._items.reset([{"key": item.key, "icon": item.icon, "checked": item.checked, "confirm": item.confirm}
                            for item in self._known.values()])
 
@@ -148,7 +148,9 @@ class Cleanup(QObject):
                 self._busy, self._scanned = "", True
             self.changed.emit()
 
+        running = {name for name, _parent in winapi.processes().values()}
         for key, item in self._known.items():
+            self._items.update(key, busy=cleanup.in_use(item, running))
             self._jobs.run(lambda item=item: cleanup.scan(item), lambda r, key=key: took(key, *r),
                            lambda _e, key=key: took(key, 0, 0))
 
@@ -161,7 +163,7 @@ class Cleanup(QObject):
 
     @Slot()
     def clean(self) -> None:
-        wanted = [row["key"] for row in self._rows() if row["checked"] and row["files"]]
+        wanted = [row["key"] for row in self._rows() if row["checked"] and row["files"] and not row["busy"]]
         if self._busy or not wanted:
             return
         self._busy = "clean"
@@ -195,7 +197,8 @@ class Cleanup(QObject):
     items = Property(QObject, lambda self: self._items, constant=True)
     busy = Property(str, lambda self: self._busy, notify=changed)
     scanned = Property(bool, lambda self: self._scanned, notify=changed)
-    total = Property(float, lambda self: sum(row["size"] for row in self._rows() if row["checked"]), notify=changed)
+    total = Property(float, lambda self: sum(row["size"] for row in self._rows() if row["checked"] and not row["busy"]),
+                     notify=changed)
     binChecked = Property(bool, lambda self: any(row["confirm"] and row["checked"] and row["files"]
                                                  for row in self._rows()), notify=changed)
 
@@ -467,6 +470,10 @@ class Rollback(QObject):
             return "waypoints", f"DNS: {entry.get('name', '')}", tr("rb_was", value=before)
         if kind == "power":
             return "zap", tr("rb_plan"), entry.get("name", "")
+        if kind == "profile":
+            return "gamepad-2", profiles.BY_KEY[entry["game"]].name, tr("rb_profile", n=len(entry.get("after", {})))
+        if kind == "startup":
+            return "rocket", entry.get("name", ""), tr("rb_startup")
         return "swords", tr("nav_game"), tr("rb_session")
 
     def _fill(self) -> None:
@@ -534,6 +541,10 @@ def undo_entry(journal, entry: dict) -> None:
         dns.restore(entry["key"], entry["before"])
     elif kind == "power":
         power.restore(entry["before"])
+    elif kind == "profile":
+        profiles.undo(entry)
+    elif kind == "startup":
+        startup.undo(entry)
     else:
         raise ValueError(f"не знаю, как вернуть {kind}")
     journal.close(entry["id"])
