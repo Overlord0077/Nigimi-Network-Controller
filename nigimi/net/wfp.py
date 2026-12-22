@@ -100,8 +100,9 @@ def _downcase(text: str) -> str:
 def native_id(path: str) -> bytes:
     """Имя программы в том виде, в каком его видит фильтр Windows.
 
-    Системная FwpmGetAppIdFromFileName0 не переводит в нижний регистр кириллицу, и правило
-    для C:\\Users\\Иван\\... молча не срабатывает. Поэтому считаем имя ещё и сами.
+    Системная FwpmGetAppIdFromFileName0 оставляет большие русские буквы большими, а фильтр
+    сравнивает с маленькими. Правило для C:\\Users\\Иван\\... добавлялось и молча не работало.
+    Поэтому имя считаем ещё и сами (поймано проверкой на Windows Server 2025).
     """
     device = ctypes.create_unicode_buffer(1024)
     if not winapi.kernel32.QueryDosDeviceW(path[:2], device, 1024):

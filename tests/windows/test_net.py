@@ -14,7 +14,12 @@ from nigimi.net.client import EngineClient
 from nigimi.system import winapi
 
 BIG = "https://github.com/astral-sh/ruff/releases/download/0.6.9/ruff-x86_64-pc-windows-msvc.zip"
-DOWN = "https://speed.cloudflare.com/__down?bytes=400000000"
+SOURCES = (
+    "https://builds.dotnet.microsoft.com/dotnet/Sdk/9.0.100/dotnet-sdk-9.0.100-win-x64.zip",
+    "https://proof.ovh.net/files/1Gb.dat",
+    "https://releases.ubuntu.com/24.04/ubuntu-24.04.3-live-server-amd64.iso",
+    "https://speed.cloudflare.com/__down?bytes=90000000",
+)
 UP = "https://speed.cloudflare.com/__up"
 SMALL = "https://www.gstatic.com/generate_204"
 KB = 1024
@@ -30,6 +35,17 @@ def curls(tmp_path_factory):
         shutil.copy(winapi.system_exe("curl.exe"), target)
         out.append(str(target))
     return out
+
+
+@pytest.fixture(scope="module")
+def down(curls, report):
+    """Быстрый источник большого файла: первый, который отдаёт больше 6 МБ/с."""
+    for url in SOURCES:
+        speed, _, code = fetch(curls[1], url, 4, "-f")
+        report(f"источник {url.split('/')[2]}: {speed / 1e6:.1f} МБ/с, код {code}")
+        if speed > 6e6:
+            return url
+    pytest.fail("нет быстрого источника для проверки")
 
 
 @pytest.fixture()
@@ -92,10 +108,10 @@ def test_mute_and_release(client, curls):
     assert reachable(limited)
 
 
-def test_mute_cuts_running_download(client, curls):
+def test_mute_cuts_running_download(client, curls, down):
     limited, _ = curls
     box = {}
-    thread = threading.Thread(target=lambda: box.update(r=fetch(limited, DOWN, 20, "--limit-rate", "1M")))
+    thread = threading.Thread(target=lambda: box.update(r=fetch(limited, down, 20, "--limit-rate", "1M")))
     thread.start()
     time.sleep(3)
     started = time.monotonic()
@@ -118,27 +134,27 @@ def test_mute_vanishes_when_helper_dies(client, curls):
 
 
 @pytest.mark.parametrize("rate", [300 * KB, 2048 * KB])
-def test_download_limit(client, curls, report, rate):
+def test_download_limit(client, curls, report, down, rate):
     limited, free = curls
-    base = fetch(limited, DOWN, 6)[0]
+    base = fetch(limited, down, 6)[0]
     result = client.apply([{"path": limited, "down": rate}])
     assert result["errors"] == {} and result["driver"] is True
-    got = fetch(limited, DOWN, 14)[0]
-    other = fetch(free, DOWN, 5)[0]
+    got = fetch(limited, down, 14)[0]
+    other = fetch(free, down, 5)[0]
     report(f"загрузка: без лимита {base / KB:.0f} КБ/с, лимит {rate / KB:.0f} КБ/с, вышло {got / KB:.0f} КБ/с, "
            f"соседняя программа {other / KB:.0f} КБ/с")
     assert base > rate * 2, "канал слишком медленный, проверка ничего не покажет"
     assert rate * 0.6 < got < rate * 1.15
     assert other > rate * 2
     client.apply([])
-    assert fetch(limited, DOWN, 5)[0] > rate * 2
+    assert fetch(limited, down, 5)[0] > rate * 2
 
 
-def test_limit_applies_to_running_download(client, curls, report):
+def test_limit_applies_to_running_download(client, curls, report, down):
     limited, _ = curls
     rate = 500 * KB
     client.watch(True)
-    thread = threading.Thread(target=fetch, args=(limited, DOWN, 22))
+    thread = threading.Thread(target=fetch, args=(limited, down, 22))
     thread.start()
     time.sleep(5)
     client.apply([{"path": limited, "down": rate}])
@@ -167,12 +183,12 @@ def test_upload_limit(client, curls, report, tmp_path):
     assert rate * 0.5 < got < rate * 1.35
 
 
-def test_many_connections_share_one_limit(client, curls, report):
+def test_many_connections_share_one_limit(client, curls, report, down):
     limited, _ = curls
     rate = 1024 * KB
     client.apply([{"path": limited, "down": rate}])
     results = []
-    threads = [threading.Thread(target=lambda: results.append(fetch(limited, DOWN, 14)[0])) for _ in range(6)]
+    threads = [threading.Thread(target=lambda: results.append(fetch(limited, down, 14)[0])) for _ in range(6)]
     for thread in threads:
         thread.start()
     for thread in threads:
