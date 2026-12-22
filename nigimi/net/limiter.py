@@ -21,7 +21,8 @@ LOG = log.get("limiter")
 PRIORITY = 121
 BUFFER = 1 << 20
 RESYNC = 1.5  # как часто сверяться с таблицей соединений, секунд
-SETTLE = 0.04  # пауза перед пересборкой фильтра: новые порты приходят пачками
+SETTLE = 0.01  # не чаще пересобираем фильтр: новые порты приходят пачками
+YOUNG = 0.5  # столько секунд верим событию о соединении, даже если в таблице Windows его ещё нет
 
 
 @dataclass
@@ -66,6 +67,7 @@ class Limiter:
         self._dirty = threading.Event()
         self._apps: dict[str, App] = {}
         self._owner: dict[tuple[str, int], App] = {}
+        self._seen: dict[tuple[str, int], float] = {}
         self._handles: list[divert.Handle] = []
         self._current = ""
         self._watch: divert.Handle | None = None
@@ -201,15 +203,19 @@ class Limiter:
             if not proto or not port:
                 continue
             app = self._apps.get(self._paths.get(info.ProcessId))
-            if app is None or port in app.ports[proto]:
+            if app is None:
                 continue
             with self._lock:
+                self._seen[(proto, port)] = time.monotonic()
+                if port in app.ports[proto]:
+                    continue
                 app.ports[proto].add(port)
                 self._owner[(proto, port)] = app
             self._dirty.set()
 
     def _resync(self) -> None:
         """Сверяет порты с таблицами Windows: добавляет пропущенные, убирает закрытые."""
+        since = time.monotonic() - YOUNG
         tcp, udp = tables.ports_by_pid()
         fresh: dict[str, dict[str, set[int]]] = {}
         for proto, table in (("tcp", tcp), ("udp", udp)):
@@ -219,8 +225,12 @@ class Limiter:
                     fresh.setdefault(path, {"tcp": set(), "udp": set()})[proto] |= ports - {0}
         with self._lock:
             changed = False
+            # соединение могло открыться, пока читали таблицу: такое не выбрасываем
+            self._seen = {key: at for key, at in self._seen.items() if at > since}
             for path, app in self._apps.items():
                 ports = fresh.get(path, {"tcp": set(), "udp": set()})
+                for proto, known in app.ports.items():
+                    ports[proto] |= {port for port in known if (proto, port) in self._seen}
                 if ports != app.ports:
                     app.ports = ports
                     changed = True
@@ -232,17 +242,19 @@ class Limiter:
 
     def _keep(self) -> None:
         """Следит, чтобы фильтр драйвера соответствовал портам."""
-        last = time.monotonic()
+        synced = built = time.monotonic()
         while self._running:
             if self._dirty.wait(RESYNC):
-                time.sleep(SETTLE)
+                # новое соединение ловим сразу: пока фильтра нет, оно качает без лимита
+                time.sleep(max(0.0, built + SETTLE - time.monotonic()))
                 self._dirty.clear()
             if not self._running:
                 return
-            if time.monotonic() - last >= RESYNC:
-                self._resync()
-                last = time.monotonic()
             self._rebuild()
+            built = time.monotonic()
+            if built - synced >= RESYNC:
+                self._resync()
+                synced = time.monotonic()
 
     def _filters(self) -> list[str]:
         items: list[shaper.Span] = []

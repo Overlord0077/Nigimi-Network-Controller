@@ -145,10 +145,12 @@ def test_download_limit(client, curls, report, down, rate):
     assert result["errors"] == {} and result["driver"] is True
     got = fetch(limited, down, 14)[0]
     other = fetch(free, down, 5)[0]
+    early = max(0.0, got - rate) * 14 / base * 1000  # сколько миллисекунд полной скорости укладывается в лишнее
     report(f"загрузка: без лимита {base / KB:.0f} КБ/с, лимит {rate / KB:.0f} КБ/с, вышло {got / KB:.0f} КБ/с, "
-           f"соседняя программа {other / KB:.0f} КБ/с")
+           f"соседняя программа {other / KB:.0f} КБ/с, лишнего на {early:.0f} мс полной скорости")
     assert base > rate * 2, "канал слишком медленный, проверка ничего не покажет"
-    assert rate * 0.6 < got < rate * 1.15
+    # первые миллисекунды, пока лимит не увидел соединение, на гигабитном канале уже мегабайты
+    assert rate * 0.6 < got < rate * 1.15 + base * 0.012 / 14
     assert other > rate * 2
     client.apply([])
     assert fetch(limited, down, 5)[0] > rate * 2
