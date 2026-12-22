@@ -1,0 +1,28 @@
+name: probe
+on:
+  push:
+    branches: [nigimi-3]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Who am I
+        shell: pwsh
+        run: |
+          [System.Environment]::OSVersion | Format-List
+          (Get-ComputerInfo -Property WindowsProductName,OsBuildNumber,OsLocale) | Format-List
+          whoami /groups | Select-String "S-1-16"
+          ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("Administrators")
+          Get-ChildItem "C:\Program Files (x86)" | Select-Object -ExpandProperty Name
+          Get-Command iscc -ErrorAction SilentlyContinue | Format-List
+          py -0p
+          powercfg /l
+          Get-NetAdapter | Format-Table -AutoSize
+          Get-DnsClientServerAddress | Format-Table -AutoSize
+          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution
+          query user
+          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table
+          Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Select pv
