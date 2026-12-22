@@ -75,7 +75,8 @@ def test_service_stop_and_start(report):
 
 
 def test_calm_and_wake():
-    child = subprocess.Popen([winapi.system_exe("ping.exe"), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL)
+    child = subprocess.Popen([winapi.system_exe("ping.exe"), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL,
+                             creationflags=subprocess.NORMAL_PRIORITY_CLASS)
     try:
         before = procs.priority(child.pid)
         assert procs.calm(child.pid) == before
@@ -91,7 +92,8 @@ def test_calm_and_wake():
 def test_game_mode_round_trip(report):
     i18n.use("ru")
     config, journal = Config(), Journal()
-    child = subprocess.Popen([winapi.system_exe("ping.exe"), "-n", "120", "127.0.0.1"], stdout=subprocess.DEVNULL)
+    child = subprocess.Popen([winapi.system_exe("ping.exe"), "-n", "120", "127.0.0.1"], stdout=subprocess.DEVNULL,
+                             creationflags=subprocess.NORMAL_PRIORITY_CLASS)
     config["background"] = {"ping.exe": {"eco": True, "net": procs.MUTE, "name": "Пинг"}}
     asked = []
 
@@ -138,9 +140,8 @@ def test_cleanup_is_careful(tmp_path):
     fresh.write_bytes(b"y" * 100)
     os.chmod(old, 0o444)
     subprocess.run(["cmd", "/c", "mklink", "/J", str(root / "link"), str(foreign)], check=True, capture_output=True)
-    busy = open(root / "busy.tmp", "wb")
-    busy.write(b"z" * 10)
-    busy.flush()
+    (root / "busy.tmp").write_bytes(b"z" * 10)
+    busy = open(root / "busy.tmp", "ab")  # открытый файл Windows удалить не даст
     item = cleanup.Item("temp", "folder", (cleanup.Place(root, 0),))
     assert cleanup.scan(item) == (5110, 3)
     freed, done, skipped = cleanup.clean(item)
