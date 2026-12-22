@@ -11,7 +11,7 @@ import json
 import os
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict, deque
 
 from .. import __version__
 from ..core import log
@@ -41,6 +41,7 @@ class Engine:
         self._limiter = Limiter(self._limiter_failed)
         self._paths = PidPaths()
         self._trace = NetTrace(self._paths.full)
+        self._recent: deque[tuple[float, dict, dict]] = deque(maxlen=2)
         self._watching = False
         self._alive = True
         self._muted: dict[str, str] = {}
@@ -143,6 +144,7 @@ class Engine:
             self._trace.start()
         else:
             self._trace.stop()
+            self._recent.clear()
         return {"on": self._trace.running}
 
     # --- скорость -----------------------------------------------------------------------------
@@ -166,7 +168,11 @@ class Engine:
     def _rates(self, span: float) -> list[dict]:
         from . import tables
 
-        up, down = self._trace.take()
+        # Windows отдаёт события пачками то густо, то пусто, поэтому считаем среднее за две секунды
+        self._recent.append((span, *self._trace.take()))
+        span = sum(part[0] for part in self._recent)
+        up = sum((Counter(part[1]) for part in self._recent), Counter())
+        down = sum((Counter(part[2]) for part in self._recent), Counter())
         tcp, udp = tables.ports_by_pid()
         names = winapi.processes()
         apps: dict[str, dict] = defaultdict(lambda: {"down": 0, "up": 0, "links": 0, "pids": 0, "name": ""})

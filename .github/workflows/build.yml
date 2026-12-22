@@ -14,9 +14,17 @@ concurrency:
 
 jobs:
   tests:
-    name: Проверки на Windows
+    name: Проверки на Windows (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: сеть
+            files: tests/windows/test_net.py
+          - part: система
+            files: tests --ignore=tests/windows/test_net.py
     env:
       PYTHONUTF8: "1"
     steps:
@@ -35,4 +43,6 @@ jobs:
         run: |
           # [только: выражение] в описании коммита запускает часть проверок
           $only = if ($env:MESSAGE -match '\[только: ([^\]]+)\]') { @('-k', $Matches[1]) } else { @() }
-          python -m pytest -q --durations=8 -s tests @only
+          python -m pytest -q --durations=8 -s ${{ matrix.files }} @only
+          if ($LASTEXITCODE -eq 5) { exit 0 }
+          exit $LASTEXITCODE
