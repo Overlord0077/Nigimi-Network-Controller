@@ -12,6 +12,7 @@ Item {
 
     Grid {
         id: grid
+        anchors.left: parent.left
         y: head.height + page.gap
         width: page.leftW
         columns: 2
@@ -99,9 +100,9 @@ Item {
     // --- очистка ------------------------------------------------------------------------------
     Card {
         id: clean
-        x: page.leftW + page.gap
+        anchors.right: parent.right
         y: grid.y
-        width: page.width - x
+        width: page.width - page.leftW - page.gap
         height: page.height - y
         padding: 20
         Label { id: cleanHead; text: Tr.s.clean_title; strong: true; font.pixelSize: 16 }

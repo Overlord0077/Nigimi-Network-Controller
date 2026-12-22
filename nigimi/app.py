@@ -127,7 +127,9 @@ class Program:
             self.show()
         elif "--tray" not in self.args:
             self.tray.say(tr("tray_hello"), tr("tray_hello_text"))
-        return self.qt.exec()
+        code = self.qt.exec()
+        self.finish()
+        return code
 
     def start(self) -> None:
         self.tray.show(not self.config["stealth"])
@@ -323,9 +325,15 @@ class Program:
                     job()
                 except Exception:  # noqa: BLE001
                     LOG.exception("Выход: %s", job)
+
+    def finish(self) -> None:
+        """Последний шаг: окна удаляются раньше данных, на которые смотрят."""
+        self.close()
         if self.engine is not None:
+            import shiboken6
+
             self.window = self.mini = self.hud = None
-            self.engine.deleteLater()
+            shiboken6.delete(self.engine)
             self.engine = None
 
 

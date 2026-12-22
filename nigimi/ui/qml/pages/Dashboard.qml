@@ -11,6 +11,7 @@ Item {
 
     Item {
         id: hero
+        anchors.left: parent.left
         width: page.leftW
         height: page.height - page.bottomH - page.gap
 
@@ -48,8 +49,8 @@ Item {
 
     Grid {
         id: tiles
-        x: page.leftW + page.gap
-        width: page.width - x
+        anchors.right: parent.right
+        width: page.width - page.leftW - page.gap
         height: hero.height
         columns: 2
         spacing: page.gap
@@ -105,6 +106,7 @@ Item {
 
     Card {
         id: net
+        anchors.left: parent.left
         y: page.height - page.bottomH
         width: Math.round(page.width * 0.60)
         height: page.bottomH
@@ -150,9 +152,9 @@ Item {
     }
 
     Card {
-        x: net.width + page.gap
+        anchors.right: parent.right
         y: net.y
-        width: page.width - x
+        width: page.width - net.width - page.gap
         height: page.bottomH
         padding: 18
 

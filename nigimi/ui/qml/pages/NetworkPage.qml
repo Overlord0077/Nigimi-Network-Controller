@@ -25,7 +25,7 @@ Item {
         y: head.height + 12
         width: parent.width
         height: 42
-        Field { id: query; width: 320; icon: "search"; placeholderText: Tr.s.net_search; onTextChanged: Net.search(text) }
+        Field { id: query; anchors.left: parent.left; width: 320; icon: "search"; placeholderText: Tr.s.net_search; onTextChanged: Net.search(text) }
         Row {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             spacing: 10
@@ -87,7 +87,7 @@ Item {
                 width: parent.width
                 height: 62
                 MouseArea { anchors.fill: parent; enabled: !row.locked; cursorShape: row.locked ? Qt.ArrowCursor : Qt.PointingHandCursor; onClicked: page.open = row.opened ? "" : row.path }
-                AppIcon { id: pic; x: 16; size: 32; path: row.path; anchors.verticalCenter: parent.verticalCenter; opacity: row.mute ? 0.55 : 1 }
+                AppIcon { id: pic; size: 32; path: row.path; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter } opacity: row.mute ? 0.55 : 1 }
                 Column {
                     anchors { left: pic.right; leftMargin: 14; right: state.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                     spacing: 2
@@ -125,7 +125,6 @@ Item {
                     anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
                     width: 84
                     spacing: 8
-                    layoutDirection: Tr.rtl ? Qt.RightToLeft : Qt.LeftToRight
                     NeonButton {
                         visible: !row.locked
                         width: 38; compact: true

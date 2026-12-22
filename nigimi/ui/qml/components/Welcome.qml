@@ -63,7 +63,7 @@ Item {
             }
             Card {
                 width: parent.width; height: 74; padding: 8
-                OptionRow { icon: "rocket"; divider: false; title: Tr.s.set_autostart; text: Tr.s.set_autostart_text; width: parent.width - 16; x: 8
+                OptionRow { icon: "rocket"; divider: false; title: Tr.s.set_autostart; text: Tr.s.set_autostart_text; width: parent.width - 16; anchors.horizontalCenter: parent.horizontalCenter
                     NeonSwitch { checked: Settings.autostart; busy: App.autostartBusy; label: Tr.s.set_autostart; onToggled: (v) => App.setAutostart(v) } }
             }
             Item {

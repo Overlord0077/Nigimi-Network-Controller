@@ -31,7 +31,7 @@ Column {
             width: root.width
             height: Math.max(52, words.implicitHeight + 28)
             NeonRect { anchors.fill: parent; radius: 14; stroke: 1.2; colorA: toast.tone; colorB: toast.tone; fillA: "#f40d111c"; glow: 0.30; spread: 10 }
-            Icon { id: sign; x: 16; anchors.verticalCenter: parent.verticalCenter; size: 19; color: toast.tone; name: toast.kind === "ok" ? "circle-check" : (toast.kind === "bad" ? "circle-x" : (toast.kind === "warn" ? "triangle-alert" : "info")) }
+            Icon { id: sign; anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter } size: 19; color: toast.tone; name: toast.kind === "ok" ? "circle-check" : (toast.kind === "bad" ? "circle-x" : (toast.kind === "warn" ? "triangle-alert" : "info")) }
             Label { id: words; anchors { left: sign.right; leftMargin: 12; right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter } text: toast.text; wrapMode: Text.WordWrap; elide: Text.ElideNone; font.pixelSize: 13 }
             Timer { interval: 3200 + toast.text.length * 45; running: !hold.hovered; onTriggered: items.remove(toast.index) }
             HoverHandler { id: hold }

@@ -28,8 +28,7 @@ C.TextField {
     }
     Icon {
         visible: root.icon !== ""
-        x: 14
-        anchors.verticalCenter: parent.verticalCenter
+        anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
         name: root.icon
         size: 17
         color: root.activeFocus ? Theme.accent : Theme.faint

@@ -7,6 +7,7 @@ Text {
     font.pixelSize: 14
     font.weight: strong ? Font.DemiBold : Font.Normal
     elide: Text.ElideRight
+    horizontalAlignment: Text.AlignLeft
     verticalAlignment: Text.AlignVCenter
     textFormat: Text.PlainText
 }

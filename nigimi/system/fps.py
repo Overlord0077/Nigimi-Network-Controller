@@ -47,11 +47,11 @@ def parse(text: str) -> list[float]:
 class Recorder:
     """Запись кадров одного процесса на заданное время."""
 
-    def __init__(self, pid: int, seconds: float) -> None:
+    def __init__(self, pid: int, seconds: float, extra: tuple[str, ...] = ()) -> None:
         self._proc = subprocess.Popen(
             [str(paths.bin_dir() / "PresentMon.exe"), "--process_id", str(pid), "--output_stdout", "--timed",
              str(int(seconds)), "--terminate_after_timed", "--v1_metrics", "--no_console_stats", "--session_name",
-             SESSION, "--stop_existing_session"],
+             SESSION, "--stop_existing_session", *extra],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
             creationflags=0x08000000 if winapi.WINDOWS else 0)
         self._seconds = seconds
@@ -62,6 +62,7 @@ class Recorder:
         except subprocess.TimeoutExpired:
             self.cancel()
             raise OSError("PresentMon не ответил") from None
+        self.raw = out[:600], err[:400]
         frames = summarize(parse(out.decode("utf-8", "replace")))
         if not frames.count and self._proc.returncode:
             LOG.warning("PresentMon: код %s, %s", self._proc.returncode, err.decode("utf-8", "replace")[:400])
