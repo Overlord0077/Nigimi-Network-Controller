@@ -71,6 +71,7 @@ Name: "autostart"; Description: "{cm:Autostart}"
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\app"
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\Nigimi\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
@@ -86,23 +87,72 @@ Filename: "{app}\Nigimi.exe"; Description: "{cm:LaunchProgram,Nigimi}"; Flags: n
 
 [Code]
 const
-  OldKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Nigimi_is1';
+  Installed = 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
+  Ours = '{6E696769-6D69-4E33-8001-4F7665726C64}_is1';
 
-{ Версия 2.0 ставилась отдельно и как 32-битная. Убираем её, чтобы не было двух программ. }
-procedure RemoveOldVersion();
+{ Закрывает программы, чей путь подходит под маску, кроме самих установщиков. False, если что-то ещё работает. }
+function Stop(Mask: String): Boolean;
 var
-  Command, Folder: String;
   Code: Integer;
 begin
-  if not RegQueryStringValue(HKLM32, OldKey, 'UninstallString', Command) then
+  Result := True;
+  StringChangeEx(Mask, '''', '''''', True);
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "function Found { Get-Process | Where-Object { $_.Path -like ''' + Mask +
+    ''' -and $_.Name -notlike ''*setup*'' } }; Found | Stop-Process -Force -ErrorAction SilentlyContinue; ' +
+    'foreach ($turn in 1..40) { if (-not (Found)) { exit 0 }; Start-Sleep -Milliseconds 250 }; exit 1"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Result := Code = 0;
+end;
+
+{ Старые версии ставились в разные папки. Каждую убирает её же удаление, иначе программ станет две. }
+procedure RemoveOldVersions(Root: Integer);
+var
+  Names: TArrayOfString;
+  Title, Uninstaller: String;
+  I, Turn, Code: Integer;
+begin
+  if not RegGetSubkeyNames(Root, Installed, Names) then
     exit;
-  Command := RemoveQuotes(Command);
-  if RegQueryStringValue(HKLM32, OldKey, 'InstallLocation', Folder) then
-    Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      '-NoProfile -NonInteractive -Command "Get-Process | Where-Object { $_.Path -like ''' + RemoveBackslash(Folder) +
-      '\*'' } | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  if FileExists(Command) then
-    Exec(Command, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  for I := 0 to GetArrayLength(Names) - 1 do
+  begin
+    if (CompareText(Names[I], Ours) = 0) or (Pos('_is1', Names[I]) = 0) then
+      continue;
+    Title := '';
+    RegQueryStringValue(Root, Installed + '\' + Names[I], 'DisplayName', Title);
+    if (Pos('nigimi', Lowercase(Names[I])) <> 1) and (Pos('nigimi', Lowercase(Title)) <> 1) then
+      continue;
+    if not RegQueryStringValue(Root, Installed + '\' + Names[I], 'UninstallString', Uninstaller) then
+      continue;
+    Uninstaller := RemoveQuotes(Uninstaller);
+    if not FileExists(Uninstaller) then
+      continue;
+    Log('Старая версия: ' + Title + ', ' + Uninstaller);
+    Stop(ExtractFilePath(Uninstaller) + 'Nigimi*.exe');
+    Exec(Uninstaller, '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    { себя удаление стирает последним, уже после выхода: в общей папке оно задело бы новые файлы }
+    for Turn := 1 to 50 do
+      if FileExists(Uninstaller) then
+        Sleep(200);
+  end;
+end;
+
+{ Стоит ли в папке целая третья версия. У старых сборок нет папки app, у повреждённой в ней нет Python. }
+function Working(): Boolean;
+var
+  Found: TFindRec;
+begin
+  Result := False;
+  if not FileExists(ExpandConstant('{app}\Nigimi.exe')) then
+    exit;
+  if FindFirst(ExpandConstant('{app}\app\python3*.dll'), Found) then
+  begin
+    repeat
+      if CompareText(Found.Name, 'python3.dll') <> 0 then
+        Result := True;
+    until not FindNext(Found);
+    FindClose(Found);
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -110,11 +160,14 @@ var
   Code: Integer;
 begin
   Result := '';
-  if FileExists(ExpandConstant('{app}\Nigimi.exe')) then
-    if Exec(ExpandConstant('{app}\Nigimi.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code <> 0) then
-      Result := CustomMessage('StillRunning');
-  if Result = '' then
-    RemoveOldVersion();
+  { Свою версию сначала просим: она сама вернёт то, что меняла на время игры.
+    Старый или сломанный файл с тем же именем не запускаем: он только покажет ошибку. }
+  if Working() then
+    Exec(ExpandConstant('{app}\Nigimi.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  RemoveOldVersions(HKLM64);
+  RemoveOldVersions(HKLM32);
+  if DirExists(ExpandConstant('{app}')) and not Stop(ExpandConstant('{app}\*')) then
+    Result := CustomMessage('StillRunning');
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
