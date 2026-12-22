@@ -61,3 +61,11 @@ def subkeys(hive: str, path: str) -> list[str]:
             return [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]
     except FileNotFoundError:
         return []
+
+
+def values(hive: str, path: str) -> list[tuple[str, Any]]:
+    try:
+        with winreg.OpenKey(HIVES[hive], path, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            return [winreg.EnumValue(key, i)[:2] for i in range(winreg.QueryInfoKey(key)[1])]
+    except FileNotFoundError:
+        return []

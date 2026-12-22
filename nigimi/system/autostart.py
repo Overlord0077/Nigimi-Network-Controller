@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 from xml.sax.saxutils import escape
 
@@ -10,6 +11,9 @@ from ..core import paths
 from . import registry, tools, winapi
 
 TASK = "Nigimi"
+RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
+RUN32 = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"
+OLD = re.compile(r"\bnigimi[^\\/\"]*\.(exe|py)\b", re.IGNORECASE)
 XML = """<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>Nigimi: запуск в трее при входе в Windows</Description></RegistrationInfo>
@@ -61,5 +65,8 @@ def disable() -> None:
 
 
 def forget_old_version() -> None:
-    """Версия 2.0 прописывала себя в обычную автозагрузку."""
-    registry.delete("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Run", "NigimiNetworkController")
+    """Старые версии прописывали себя в обычную автозагрузку, и не всегда под одним именем."""
+    for hive, path in (("HKCU", RUN), ("HKLM", RUN), ("HKLM", RUN32)):
+        for name, command in registry.values(hive, path):
+            if name == "NigimiNetworkController" or OLD.search(str(command)):
+                registry.delete(hive, path, name)

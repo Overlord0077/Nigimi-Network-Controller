@@ -96,7 +96,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download 2.0 --pattern '*.exe' --output old.exe
-          ./packaging/check_setup.ps1 -Setup "$PWD\dist\Nigimi_Setup.exe" -OldSetup "$PWD\old.exe"
+          ./packaging/check_setup.ps1 -Setup "$PWD\dist\Nigimi_Setup.exe" -OldSetup "$PWD\old.exe" -Program "$PWD\dist\Nigimi\Nigimi.exe"
           $code = $LASTEXITCODE
           if ($code -and (Test-Path setup.log)) { Get-Content setup.log -Tail 60 }
           exit $code
@@ -115,6 +115,11 @@ jobs:
           path: |
             dist/Nigimi_Setup.exe
             out
+      # тот же установщик без архива: по ссылке скачивается сразу exe
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/Nigimi_Setup.exe
+          archive: false
 
   release:
     name: Публикация
