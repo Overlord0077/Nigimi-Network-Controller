@@ -3,7 +3,6 @@ name: Сборка
 on:
   push:
     branches: [nigimi-3, main]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -119,27 +118,39 @@ jobs:
 
   release:
     name: Публикация
-    if: startsWith(github.ref, 'refs/tags/v')
+    # новая версия в main выходит сама: в Releases попадает тот самый установщик, который прошёл проверки
+    if: github.ref == 'refs/heads/main'
     needs: [tests, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
-      - name: Метка совпадает с версией программы
-        run: test "v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' nigimi/__init__.py)" = "$TAG"
+      - name: Эта версия уже выходила?
+        id: version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' nigimi/__init__.py)
+          test -n "$version"
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Версия $version уже выпущена, делать нечего"
+          else
+            echo "new=$version" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v8
+        if: steps.version.outputs.new
         with:
           name: Nigimi_Setup
           path: built
       - name: Выпуск
+        if: steps.version.outputs.new
+        env:
+          VERSION: ${{ steps.version.outputs.new }}
         # версии вида 3.0.0-beta.1 выходят как тестовые и не становятся «последними»
         run: |
-          awk -v v="${TAG#v}" '$0 == "## " v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
+          awk -v v="$VERSION" '$0 == "## " v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
           test -s notes.md
           echo "SHA-256: \`$(sha256sum built/dist/Nigimi_Setup.exe | cut -d' ' -f1)\`" >> notes.md
-          case "$TAG" in *-*) kind="--prerelease --latest=false" ;; *) kind="--latest" ;; esac
-          gh release create "$TAG" built/dist/Nigimi_Setup.exe --title "Nigimi ${TAG#v}" --notes-file notes.md --verify-tag $kind
+          case "$VERSION" in *-*) kind="--prerelease --latest=false" ;; *) kind="--latest" ;; esac
+          gh release create "v$VERSION" built/dist/Nigimi_Setup.exe --target "$GITHUB_SHA" --title "Nigimi $VERSION" --notes-file notes.md $kind
