@@ -44,7 +44,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 ## Install
 
 1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.0.0-beta.1/Nigimi_Setup.exe) and run it. Python and everything else is inside. Version 2.0 is removed for you.
-2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way.
+2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock.
 
 Administrator rights are needed to control the network, the power plan and Windows services.
