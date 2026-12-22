@@ -2,8 +2,7 @@ name: Сборка
 
 on:
   push:
-    branches: [nigimi-3, main]
-  workflow_dispatch:
+    branches: [source]
 
 permissions:
   contents: read
@@ -123,8 +122,8 @@ jobs:
 
   release:
     name: Публикация
-    # новая версия в main выходит сама: в Releases попадает тот самый установщик, который прошёл проверки
-    if: github.ref == 'refs/heads/main'
+    # новая версия выходит сама: в Releases попадает тот самый установщик, который прошёл проверки
+    if: github.ref == 'refs/heads/source'
     needs: [tests, build]
     runs-on: ubuntu-latest
     permissions:
@@ -152,10 +151,11 @@ jobs:
         if: steps.version.outputs.new
         env:
           VERSION: ${{ steps.version.outputs.new }}
-        # версии вида 3.0.0-beta.1 выходят как тестовые и не становятся «последними»
+        # версии вида 3.0.0-beta.1 выходят как тестовые и не становятся «последними».
+        # метка ставится на main: там описание, а исходники живут в этой ветке
         run: |
           awk -v v="$VERSION" '$0 == "## " v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
           test -s notes.md
           echo "SHA-256: \`$(sha256sum built/dist/Nigimi_Setup.exe | cut -d' ' -f1)\`" >> notes.md
           case "$VERSION" in *-*) kind="--prerelease --latest=false" ;; *) kind="--latest" ;; esac
-          gh release create "v$VERSION" built/dist/Nigimi_Setup.exe --target "$GITHUB_SHA" --title "Nigimi $VERSION" --notes-file notes.md $kind
+          gh release create "v$VERSION" built/dist/Nigimi_Setup.exe --target main --title "Nigimi $VERSION" --notes-file notes.md $kind

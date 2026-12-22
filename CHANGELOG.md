@@ -20,7 +20,7 @@
 - Блокировка молча не срабатывала для папок с русскими буквами.
 - Выбранный язык не сохранялся.
 
-**Установка.** Скачай `Nigimi_Setup.exe` ниже. Если Windows покажет синее окно, нажми «Подробнее», потом «Выполнить в любом случае»: у программы пока нет платной подписи. Версию 2.0 установщик уберёт сам.
+**Установка.** Скачай `Nigimi_Setup.exe` ниже. Если Windows покажет синее окно, нажми «Подробнее», потом «Выполнить в любом случае»: у программы пока нет платной подписи. Старые версии установщик уберёт сам.
 
 **English.** Test version, a full rewrite: one-click game mode, before and after measurement, working per-program speed limits, tweaks with undo, tools, cleanup, DNS test, tray and mini panel, five themes and languages. Windows may show a blue warning because the program is not signed yet: click "More info", then "Run anyway".
 
