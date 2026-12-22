@@ -221,6 +221,7 @@ class Tools(QObject):
         self._items.reset([{"key": tool.key, "icon": tool.icon, "danger": tool.danger} for tool in tools.TOOLS])
         self._plans = DictListModel({"key": "", "name": "", "current": False}, "key", self)
         self._has_max = True  # пока не узнали планы, кнопку «максимум» не показываем
+        self._planning = False
 
     @Slot(str)
     def run(self, key: str) -> None:
@@ -258,6 +259,10 @@ class Tools(QObject):
 
     @Slot(str)
     def setPlan(self, key: str) -> None:
+        if self._planning:
+            return  # второй щелчок мог бы обогнать первый
+        self._planning = True
+
         def work() -> None:
             # во время игры нынешний план временный, а вернуть надо тот, что был до неё
             before = self._mode.original_power()
@@ -273,10 +278,15 @@ class Tools(QObject):
             self._journal.open("power", "plan", before, name=power.name(power.active()))
 
         def finish(_result) -> None:
+            self._planning = False
             self.refreshPlans()
             self.toast.emit("ok", tr("plan_done"))
 
-        self._jobs.run(work, finish, lambda e: self.toast.emit("bad", explain(e)))
+        def fail(error: Exception) -> None:
+            self._planning = False
+            self.toast.emit("bad", explain(error))
+
+        self._jobs.run(work, finish, fail)
 
     items = Property(QObject, lambda self: self._items, constant=True)
     plans = Property(QObject, lambda self: self._plans, constant=True)
