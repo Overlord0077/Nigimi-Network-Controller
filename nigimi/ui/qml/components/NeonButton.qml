@@ -58,6 +58,7 @@ FocusScope {
         anchors.centerIn: parent
         spacing: 9
         Icon {
+            id: glyph
             visible: root.icon !== "" || root.busy
             anchors.verticalCenter: parent.verticalCenter
             name: root.busy ? "loader-circle" : root.icon
@@ -66,9 +67,9 @@ FocusScope {
             color: label.color
             RotationAnimation on rotation {
                 running: root.busy
+                onStopped: glyph.rotation = 0
                 loops: Animation.Infinite
                 from: 0; to: 360; duration: 900
-                onRunningChanged: if (!running) parent.rotation = 0
             }
         }
         Label {

@@ -65,6 +65,15 @@ def test_struct_sizes():
     assert ctypes.sizeof(etw.LOGFILE) == 448
 
 
+def test_program_id_with_cyrillic(curls, report):
+    muter = wfp.Muter()
+    ours, theirs = wfp.native_id(curls[0]), muter.windows_id(curls[0])
+    report(f"имя для фильтра: своё {ours.decode('utf-16-le')!r}")
+    report(f"имя для фильтра: Windows {theirs.decode('utf-16-le')!r}")
+    plain = winapi.system_exe("curl.exe")
+    assert wfp.native_id(plain) == muter.windows_id(plain)
+
+
 def test_helper_answers(client):
     data = client.hello()
     assert data["admin"] is True

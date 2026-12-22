@@ -41,15 +41,6 @@ FocusScope {
         y: (parent.height - height) / 2
         x: 5 + (parent.width - width - 10) * root.on
         color: Theme.mix(Qt.color("#7c88a8"), Qt.color("#ffffff"), root.on)
-        Rectangle {
-            anchors.centerIn: parent
-            width: 34; height: 34; radius: 17
-            visible: root.on > 0.02
-            opacity: root.on * 0.35
-            gradient: null
-            color: "transparent"
-            border.width: 0
-        }
     }
     MouseArea {
         id: area
