@@ -157,6 +157,11 @@ class NetTrace:
         winapi.advapi32.ControlTraceW(self._session, None, ctypes.byref(_properties()), 1)
         self._session = ctypes.c_uint64()
 
+    def flush(self) -> None:
+        """Просит Windows отдать накопленные события сейчас, а не когда заполнится буфер."""
+        if self.running:
+            winapi.advapi32.ControlTraceW(self._session, None, ctypes.byref(_properties()), 3)
+
     def take(self) -> tuple[dict[int, int], dict[int, int]]:
         """Забирает накопленное: (отдано по PID, получено по PID)."""
         taken, self._acc = self._acc, ({}, {})
