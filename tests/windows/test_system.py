@@ -75,10 +75,11 @@ def test_service_stop_and_start(report):
             services.start(name)
 
 
-def test_calm_and_wake():
+def test_calm_and_wake(usual):
     child = subprocess.Popen([winapi.system_exe("ping.exe"), "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL,
                              creationflags=subprocess.NORMAL_PRIORITY_CLASS)
     try:
+        usual(child.pid)
         before = procs.priority(child.pid)
         was = procs.calm(child.pid)
         assert was == before | procs.DISK_TOO
@@ -91,7 +92,7 @@ def test_calm_and_wake():
         child.kill()
 
 
-def test_game_mode_round_trip(report):
+def test_game_mode_round_trip(usual, report):
     i18n.use("ru")
     config, journal = Config(), Journal()
     child = subprocess.Popen([winapi.system_exe("ping.exe"), "-n", "120", "127.0.0.1"], stdout=subprocess.DEVNULL,
@@ -106,6 +107,7 @@ def test_game_mode_round_trip(report):
     steps = {}
     mode = GameMode(config, journal, net, lambda key, state, detail: steps.__setitem__(key, (state, detail)))
     try:
+        usual(child.pid)
         before = (power.snapshot(), {n: services.running(n) for n in ("DoSvc", "BITS", "wuauserv")},
                   registry.read("HKCU", r"Software\Microsoft\GameBar", "AutoGameModeEnabled"))
         mode.start()
@@ -117,7 +119,7 @@ def test_game_mode_round_trip(report):
         assert procs.priority(child.pid) == procs.BELOW
         mode.keep()
         report(f"обновления просыпались во время игры: {mode.woken}")
-        assert Journal().active("session", "game")["before"]["calmed"][0][0] == child.pid
+        assert child.pid in [pid for pid, *_ in Journal().active("session", "game")["before"]["calmed"]]
         assert mode.stop() == []
         assert asked[-1] is None
         assert procs.priority(child.pid) == procs.NORMAL and memory.importance(child.pid) == memory.USUAL

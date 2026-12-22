@@ -90,7 +90,7 @@ def summary(samples: list[float]) -> dict[str, float]:
     """Средний пинг, скачки (среднее отличие соседних замеров) и потери в процентах."""
     good = [v for v in samples if v >= 0]
     if not samples:
-        return {"ping": -1.0, "jitter": -1.0, "loss": 0.0}
+        return {"ping": -1.0, "jitter": -1.0, "loss": -1.0}
     loss = 100.0 * (len(samples) - len(good)) / len(samples)
     if not good:
         return {"ping": -1.0, "jitter": -1.0, "loss": loss}
@@ -118,6 +118,7 @@ class PingWatch:
         self.router: deque[float] = deque(maxlen=keep)
         self.server: deque[float] = deque(maxlen=keep)
         self.target = ""
+        self.heard = False  # ответил ли интернет хоть раз: где пинг закрыт, тишина ничего не говорит о потерях
         self._goal: tuple[str, int] | None = None  # адрес сервера и номер узла на пути к нему
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -156,6 +157,7 @@ class PingWatch:
                     misses = 0
                 value = pinger.ping(self.target)
                 misses = misses + 1 if value < 0 else 0
+                self.heard = self.heard or value >= 0
                 self.internet.append(value)
                 router, _ = gateway()
                 self.router.append(pinger.ping(router, 400) if router else -1.0)

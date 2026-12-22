@@ -78,11 +78,13 @@ Item {
             opacity: enabled ? 1 : 0.45
             SpotPicker { id: spots; anchors { left: parent.left; top: parent.top } value: tab.spot; onPicked: (spot) => Overlay.pick(spot) }
             Column {
-                anchors { left: spots.right; leftMargin: 20; right: parent.right; top: parent.top }
+                id: looks
+                readonly property real names: Math.max(shape.implicitWidth, size.implicitWidth, fill.implicitWidth)
+                anchors { left: spots.right; leftMargin: 18; right: parent.right; top: parent.top }
                 spacing: 6
                 Row {
                     spacing: 10
-                    Label { width: 62; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_shape; color: Theme.dim; font.pixelSize: 13 }
+                    Label { id: shape; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_shape; color: Theme.dim; font.pixelSize: 13 }
                     Segmented {
                         value: Settings.stripColumn
                         options: [{ key: false, text: Tr.s.strip_row }, { key: true, text: Tr.s.strip_column }]
@@ -91,13 +93,13 @@ Item {
                 }
                 Row {
                     spacing: 10
-                    Label { width: 62; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_size; color: Theme.dim; font.pixelSize: 13 }
-                    NeonSlider { width: 150; from: 0.8; to: 1.8; stepSize: 0.05; value: Settings.stripScale; onMoved: Settings.set("strip_scale", value) }
+                    Label { id: size; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_size; color: Theme.dim; font.pixelSize: 13 }
+                    NeonSlider { width: looks.width - looks.names - 10; from: 0.8; to: 1.8; stepSize: 0.05; value: Settings.stripScale; onMoved: Settings.set("strip_scale", value) }
                 }
                 Row {
                     spacing: 10
-                    Label { width: 62; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_back; color: Theme.dim; font.pixelSize: 13 }
-                    NeonSlider { width: 150; from: 0; to: 1; value: Settings.stripBack; onMoved: Settings.set("strip_back", value) }
+                    Label { id: fill; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_back; color: Theme.dim; font.pixelSize: 13 }
+                    NeonSlider { width: looks.width - looks.names - 10; from: 0; to: 1; value: Settings.stripBack; onMoved: Settings.set("strip_back", value) }
                 }
             }
             Flow {

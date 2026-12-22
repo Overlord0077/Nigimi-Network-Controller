@@ -31,7 +31,7 @@ Item {
                 { icon: "router", title: Tr.s.link_router, value: Fmt.ms(Stats.router), unit: Tr.s.u_ms, hot: Stats.router > 15 },
                 { icon: Stats.toServer ? "server" : "globe", title: Stats.toServer ? (Link.near ? Tr.s.link_near : Tr.s.link_server) : Tr.s.link_internet, value: Fmt.ms(Stats.ping), unit: Tr.s.u_ms, hot: Stats.ping > 120 },
                 { icon: "activity", title: Tr.s.link_jitter, value: Fmt.ms(Stats.jitter), unit: Tr.s.u_ms, hot: Stats.jitter > 15 },
-                { icon: "wifi-off", title: Tr.s.link_loss, value: String(Math.round(Stats.loss)), unit: "%", hot: Stats.loss >= 3 }
+                { icon: "wifi-off", title: Tr.s.link_loss, value: Fmt.ms(Stats.loss), unit: "%", hot: Stats.loss >= 3 }
             ]
             Card {
                 id: tile
@@ -107,11 +107,11 @@ Item {
             readonly property color tint: silent ? Theme.faint : (bad ? Theme.mute : Theme.ok)
             width: ListView.view.width - 26
             height: 36
-            Rectangle { visible: hop.index > 0; x: 15; width: 2; height: parent.height / 2; color: Theme.alpha(hop.tint, 0.45) }
-            Rectangle { visible: hop.index < road.count - 1; x: 15; y: parent.height / 2; width: 2; height: parent.height / 2; color: Theme.alpha(hop.tint, 0.45) }
-            NeonRect { x: 10; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; spread: 6; stroke: 2; colorA: hop.tint; colorB: hop.tint; fillA: Theme.bg; glow: hop.silent ? 0 : 0.6 }
-            Label { id: name; x: 40; anchors.verticalCenter: parent.verticalCenter; width: 190; text: hop.who; font.weight: Font.Medium; color: hop.silent ? Theme.faint : Theme.text }
-            Label { x: 236; anchors.verticalCenter: parent.verticalCenter; text: hop.address; color: Theme.dim; font.pixelSize: 13 }
+            Rectangle { visible: hop.index > 0; anchors { left: parent.left; leftMargin: 15 } width: 2; height: parent.height / 2; color: Theme.alpha(hop.tint, 0.45) }
+            Rectangle { visible: hop.index < road.count - 1; anchors { left: parent.left; leftMargin: 15 } y: parent.height / 2; width: 2; height: parent.height / 2; color: Theme.alpha(hop.tint, 0.45) }
+            NeonRect { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter } width: 12; height: 12; radius: 6; spread: 6; stroke: 2; colorA: hop.tint; colorB: hop.tint; fillA: Theme.bg; glow: hop.silent ? 0 : 0.6 }
+            Label { anchors { left: parent.left; leftMargin: 40; verticalCenter: parent.verticalCenter } width: 190; text: hop.who; font.weight: Font.Medium; color: hop.silent ? Theme.faint : Theme.text }
+            Label { anchors { left: parent.left; leftMargin: 236; verticalCenter: parent.verticalCenter } text: hop.address; color: Theme.dim; font.pixelSize: 13 }
             Label { anchors { right: parent.right; rightMargin: 130; verticalCenter: parent.verticalCenter } visible: !hop.silent; text: hop.ping < 0 ? "–" : Fmt.ms(hop.ping) + " " + Tr.s.u_ms; font.family: Theme.display; font.pixelSize: 15 }
             Chip { anchors { right: parent.right; verticalCenter: parent.verticalCenter } visible: !hop.silent; tone: hop.bad ? Theme.mute : Theme.ok; text: hop.bad ? Tr.f("link_lost", { n: Math.round(hop.loss) }) : Tr.s.link_clean }
         }

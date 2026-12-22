@@ -239,11 +239,12 @@ def run(folder: str) -> int:
         return {"area": str(area), "maximized": str(full)}
 
     def mini() -> str:
+        program.hide()  # открытому главному окну мини-панель уступает место
         program.settings.change("mini_visible", True)
         wait(1.5)
+        _need(program.mini is not None and program.mini.isVisible(), "мини-панель не показалась")
         program.mini.grabWindow().save(str(out / "mini.png"))
         program.settings.change("mini_visible", False)
-        program.hide()
         program._key("free")
         wait(0.6)
         program.hud.grabWindow().save(str(out / "hud.png"))

@@ -51,6 +51,12 @@ if WINDOWS:
     kernel32.Process32NextW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
     kernel32.GetCurrentProcess.restype = w.HANDLE
 
+    advapi32.OpenProcessToken.argtypes = [w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)]
+    advapi32.GetTokenInformation.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)]
+    advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
 INVALID_HANDLE = ctypes.c_void_p(-1).value
 PROCESS_QUERY_LIMITED = 0x1000
 
@@ -184,3 +190,24 @@ def known_folder(ident: str) -> str:
 
 DOCUMENTS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"
 DOWNLOADS = "{374DE290-123F-4565-9164-39C4925E467B}"
+
+
+def own_sid() -> str:
+    """Личный номер учётной записи, от имени которой работает программа."""
+    token, size, text = w.HANDLE(), w.DWORD(), ctypes.c_void_p()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x8, ctypes.byref(token)):
+        raise WinError("Учётная запись", ctypes.get_last_error())
+    try:
+        advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))
+        owner = ctypes.create_string_buffer(size.value)
+        if not advapi32.GetTokenInformation(token, 1, owner, size, ctypes.byref(size)):
+            raise WinError("Учётная запись", ctypes.get_last_error())
+        sid = ctypes.c_void_p.from_buffer(owner)
+        if not advapi32.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            raise WinError("Учётная запись", ctypes.get_last_error())
+        try:
+            return ctypes.wstring_at(text)
+        finally:
+            kernel32.LocalFree(text)
+    finally:
+        kernel32.CloseHandle(token)

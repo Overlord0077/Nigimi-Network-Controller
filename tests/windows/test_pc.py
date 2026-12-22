@@ -1,8 +1,8 @@
 """Железо, экран, память, диски и автозагрузка на настоящей Windows."""
 
-import ctypes
 import logging
 import os
+import re
 import subprocess
 import sys
 import time
@@ -14,24 +14,32 @@ import pytest
 
 from nigimi.core.journal import Journal
 from nigimi.net import adapter
-from nigimi.system import checkup, files, hardware, memory, metrics, registry, screen, startup, tweaks, winapi
+from nigimi.system import checkup, files, hardware, memory, metrics, procs, registry, screen, startup, tweaks, winapi
 
 MB = 1024 ** 2
+
+
+def _policies(path: Path) -> ET.Element:
+    """Часть описаний подписана выдуманной кодировкой «unicode», поэтому переводим их в текст сами."""
+    raw = path.read_bytes()
+    text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    return ET.fromstring(re.sub(r"^\s*<\?xml.*?\?>", "", text, flags=re.S))
 
 
 def test_policies_are_known_to_windows(report):
     """Каждое правило, которое пишут твики, описано в самой Windows: опечатка в имени ничего бы не сделала."""
     known = set()
     for path in Path(os.environ["SystemRoot"], "PolicyDefinitions").glob("*.admx"):
-        for policy in ET.parse(path).getroot().iter():
+        for policy in _policies(path).iter():
             key = policy.get("key", "").lower()
             if policy.tag.endswith("}policy"):
                 known.add((key, (policy.get("valueName") or "").lower()))
                 known.update(((item.get("key") or key).lower(), item.get("valueName", "").lower()) for item in policy.iter())
     ours = [(t.key, v) for t in tweaks.TWEAKS for v in t.values if "\\policies\\" in v.path.lower()]
-    lost = [(key, v.name) for key, v in ours if (v.path.lower(), v.name.lower()) not in known]
-    report(f"правил в твиках {len(ours)}, из них Windows не знает: {lost}")
-    assert not [item for item in lost if item[0] in ("calm_updates", "delivery")]
+    lost = [(key, v.path, v.name) for key, v in ours if (v.path.lower(), v.name.lower()) not in known]
+    report(f"правил в твиках {len(ours)}, из них Windows не описывает: {lost}")
+    described = {key for key, _ in known}  # на сервере описаний части служб нет совсем, сверять их не с чем
+    assert not [name for key, path, name in lost if key in ("calm_updates", "delivery") and path.lower() in described]
 
 
 def test_monitors(report):
@@ -76,7 +84,8 @@ def hungry():
     child.kill()
 
 
-def test_memory_of_a_background_program(hungry, report):
+def test_memory_of_a_background_program(hungry, usual, report):
+    usual(hungry.pid)
     who = psutil.Process(hungry.pid)
     eater = next(e for e in memory.eaters() if hungry.pid in e.pids)
     assert eater.size >= 290 * MB
@@ -164,10 +173,11 @@ def test_whole_checkup(report, caplog):
     assert not broken and len(found) >= 6
 
 
-def test_low_disk_rank_struct():
-    """Номера сведений о процессе проверяем на себе."""
-    from nigimi.system import procs
-
-    assert procs.disk_rank(os.getpid()) == procs.DISK_USUAL
+def test_disk_rank(hungry, usual):
+    """Очередь к диску: Windows отдаёт ровно то, что мы записали."""
+    usual(hungry.pid)
+    assert procs.disk_rank(hungry.pid) == procs.DISK_USUAL
+    was = procs.calm(hungry.pid)
+    assert was & procs.DISK_TOO and procs.disk_rank(hungry.pid) == procs.DISK_LOW
+    assert procs.wake(hungry.pid, was) and procs.disk_rank(hungry.pid) == procs.DISK_USUAL
     assert procs.disk_rank(0) == -1
-    assert ctypes.sizeof(ctypes.c_ulong) == 4

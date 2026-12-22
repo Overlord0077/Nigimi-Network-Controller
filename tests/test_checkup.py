@@ -46,6 +46,7 @@ def test_sticks_from_the_board():
 
 @pytest.mark.parametrize("sticks,expected", [
     ([Stick(8192, "DDR4", 3200, 3200)] * 2, [("sticks_ok", GOOD)]),
+    ([Stick(8192, "", 0, 0)] * 2, [("sticks_bare_ok", GOOD)]),
     ([Stick(16384, "DDR4", 3200, 3200)], [("one_stick", WARN)]),
     ([Stick(8192, "DDR4", 3200, 2400)] * 2, [("slow_ram", WARN)]),
     ([Stick(8192, "DDR4", 2400, 2400)], [("one_stick", WARN), ("little_ram", TIP)]),
@@ -108,11 +109,11 @@ def test_broken_check_does_not_stop_the_others(monkeypatch):
 # --- папки игры и полоска ------------------------------------------------------------------------------------------------
 
 def test_rooms_of_the_running_game(monkeypatch):
-    paths = {5: "D:\\GTA5RP\\ragemp_v.exe", 6: "C:\\Steam\\steam.exe"}
+    paths = {5: "D:\\Games\\ragemp_v.exe", 6: "C:\\Steam\\steam.exe"}
     monkeypatch.setattr(winapi, "process_path", lambda pid: paths.get(pid, ""))
     library = [games.Game("GTA V", "d:\\steam\\common\\gta v", "steam")]
     monkeypatch.setattr(winapi, "processes", lambda: {9: ("gta5.exe", 5), 8: ("cs2.exe", 6)})
-    assert games.rooms((9, "D:\\Steam\\common\\GTA V\\GTA5.exe", "GTA V"), library) == ["d:\\steam\\common\\gta v", "d:\\gta5rp"]
+    assert games.rooms((9, "D:\\Steam\\common\\GTA V\\GTA5.exe", "GTA V"), library) == ["d:\\steam\\common\\gta v", "d:\\games"]
     assert games.rooms((8, "D:\\CS\\bin\\cs2.exe", "CS2"), library) == ["d:\\cs\\bin"]
     assert games.rooms(None, library) == []
 

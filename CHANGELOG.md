@@ -19,7 +19,7 @@
 - Меняются только настройки из меню игры и только когда игра закрыта. Файлы самой игры и её память Нигими не трогает.
 
 **Интернет**
-- Во время игры обновления Windows, оптимизация доставки и фоновая передача полностью без интернета. После игры всё открывается само.
+- Во время игры обновления Windows, оптимизация доставки и фоновая передача стоят и ничего не качают. Если Windows их разбудит, Нигими остановит снова, а после игры всё вернёт.
 - Новый твик «Обновления вполсилы»: в обычное время фоновые обновления берут не больше пятой части канала.
 - «Связь» показывает, где теряются пакеты: дома, у провайдера или дальше. Отчёт можно скопировать и отправить провайдеру.
 - Пинг во время игры считается до её сервера, если его получилось определить.
@@ -44,7 +44,7 @@
 
 **Установка.** Скачай `Nigimi_Setup.exe` ниже и запусти поверх прежней версии. Если Windows покажет синее окно, нажми «Подробнее», потом «Выполнить в любом случае».
 
-**English.** Test version. A slim in-game strip with game and monitor FPS that lets the mouse through, a "Why is it lagging" key, graphics profiles for GTA V and CS2, no internet for Windows updates while you play, a connection check that shows where packets get lost, a PC check-up, a disk map, game sizes and a startup manager.
+**English.** Test version. A slim in-game strip with game and monitor FPS that lets the mouse through, a "Why is it lagging" key, graphics profiles for GTA V and CS2, Windows updates and background downloads that stop while you play, a connection check that shows where packets get lost, a PC check-up, a disk map, game sizes and a startup manager.
 
 ## 3.0.0-beta.1
 

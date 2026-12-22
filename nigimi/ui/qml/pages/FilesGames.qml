@@ -53,5 +53,5 @@ Item {
             }
         }
     }
-    Empty { visible: list.count === 0; anchors.centerIn: parent; icon: "gamepad-2"; text: Tr.s.games_empty }
+    Empty { visible: list.count === 0; anchors.centerIn: parent; icon: "gamepad-2"; text: Tr.s.files_games_none }
 }

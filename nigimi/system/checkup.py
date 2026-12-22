@@ -107,7 +107,9 @@ def memory_sticks(_context: Context) -> list[Finding]:
         out.append(Finding("slow_ram", WARN, {"now": speed, "best": rated}))
     if total < 15:
         out.append(Finding("little_ram", TIP, {"size": total}))
-    return out or [Finding("sticks_ok", GOOD, {"n": len(found), "size": total, "speed": speed, "kind": kind})]
+    if not out and speed and kind:
+        out.append(Finding("sticks_ok", GOOD, {"n": len(found), "size": total, "speed": speed, "kind": kind}))
+    return out or [Finding("sticks_bare_ok", GOOD, {"n": len(found), "size": total})]  # плата не назвала тип и частоту
 
 
 def page_file(_context: Context) -> list[Finding]:

@@ -31,7 +31,7 @@ class Stats(QObject):
         self._jobs = jobs
         self._data = dict(START)
         self._frames = fps.Now()
-        self._ping = {"ping": -1.0, "jitter": -1.0, "loss": 0.0}
+        self._ping = icmp.summary([])
         self._router = -1.0
         self._names = ("", "")
         self._history = {key: deque([0.0] * 2, maxlen=POINTS)
@@ -96,7 +96,7 @@ class Stats(QObject):
     def _second(self, meter: metrics.Metrics) -> None:
         data, frames = meter.read(), self._count_frames(self._game)
         inside = list(self.pings.server) if self.pings.goal else []
-        samples = inside or list(self.pings.internet)
+        samples = inside or (list(self.pings.internet) if self.pings.heard else [])
         routers = list(self.pings.router)
         event = self.box.add(Sample(
             at=time.time(), fps=frames.fps, low=frames.low, worst=frames.worst, cpu=data["cpu"], core=data["core"],

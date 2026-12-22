@@ -16,7 +16,7 @@ from .system import human
 LOG = log.get("check")
 ICONS = {"hertz": "monitor", "hertz_ok": "monitor-check", "driver": "gpu", "driver_ok": "gpu", "heat": "flame",
          "heat_ok": "thermometer", "ram_full": "memory-stick", "ram_ok": "memory-stick", "one_stick": "memory-stick",
-         "slow_ram": "memory-stick", "little_ram": "memory-stick", "sticks_ok": "memory-stick", "no_swap": "layers",
+         "slow_ram": "memory-stick", "little_ram": "memory-stick", "sticks_ok": "memory-stick", "sticks_bare_ok": "memory-stick", "no_swap": "layers",
          "swap_ok": "layers", "space": "hard-drive", "space_ok": "hard-drive", "hdd": "disc-3", "ssd_ok": "zap",
          "disk_sick": "heart-pulse", "disk_ok": "heart-pulse", "junk": "brush-cleaning", "restart": "power",
          "uptime": "power", "recording": "video-off", "tweaks": "sliders-horizontal", "tweaks_ok": "sliders-horizontal",

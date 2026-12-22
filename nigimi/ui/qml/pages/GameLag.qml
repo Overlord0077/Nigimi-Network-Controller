@@ -63,11 +63,10 @@ Item {
                 required property int index
                 width: ListView.view.width - 8
                 height: body.implicitHeight + 22
-                IconBox { id: pic; y: 10; icon: row.icon_; tone: row.tone; size: 34 }
+                IconBox { id: pic; anchors { left: parent.left; top: parent.top; topMargin: 10 } icon: row.icon_; tone: row.tone; size: 34 }
                 Column {
                     id: body
-                    y: 10
-                    anchors { left: pic.right; leftMargin: 14; right: parent.right }
+                    anchors { left: pic.right; leftMargin: 14; right: parent.right; top: parent.top; topMargin: 10 }
                     spacing: 3
                     Item {
                         width: parent.width

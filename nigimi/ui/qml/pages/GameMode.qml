@@ -21,8 +21,9 @@ Item {
             id: stepsHead
             width: parent.width
             height: 28
-            Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.s.game_does; strong: true; font.pixelSize: 16 }
+            Label { anchors { left: parent.left; right: auto.left; rightMargin: 12; verticalCenter: parent.verticalCenter } text: Tr.s.game_does; strong: true; font.pixelSize: 16 }
             Row {
+                id: auto
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 spacing: 10
                 Label { anchors.verticalCenter: parent.verticalCenter; text: Tr.s.game_auto; color: Theme.dim; font.pixelSize: 12 }

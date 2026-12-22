@@ -10,6 +10,8 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import struct
+from collections.abc import Iterator
+from contextlib import contextmanager
 from ctypes import wintypes as w
 
 from ..system import winapi
@@ -76,12 +78,16 @@ LAYERS = (
     "e1cd9fe7-f4b5-4273-96c0-592e487b8650",  # входящие соединения IPv4
     "a3b42c97-9f04-4672-b87e-cee9c483257f",  # входящие соединения IPv6
 )
+OUTGOING, INCOMING = LAYERS[:2], LAYERS[2:]
 CONDITION_APP = "d78e1e87-8644-4ea5-9437-d809ecefc971"
 CONDITION_USER = "af043a0a-b34d-4f86-979c-c90371af6e66"
+CONDITION_REMOTE_PORT = "c35a604d-d22b-4e1a-91b4-68f674ee674b"
+CONDITION_LOCAL_PORT = "0c1ba1af-5765-453f-af22-a8f791ac775b"
 SUBLAYER_KEY = "6e696769-6d69-4e47-9d01-6d7574650001"
 SESSION_DYNAMIC = 0x1
 ACTION_BLOCK = 0x1001
-TYPE_UINT8, TYPE_BLOB, TYPE_DESCRIPTOR = 1, 12, 14
+TYPE_UINT8, TYPE_UINT16, TYPE_BLOB, TYPE_DESCRIPTOR = 1, 2, 12, 14
+FILES_PORT, NEIGHBOURS_PORT = 80, 7680  # сами файлы обновлений и обмен ими с соседними компьютерами
 
 
 class _USTRING(ctypes.Structure):
@@ -111,6 +117,44 @@ def native_id(path: str) -> bytes:
     if not winapi.kernel32.QueryDosDeviceW(path[:2], device, 1024):
         raise WinError(f"Не нашла диск {path[:2]}", ctypes.get_last_error())
     return (_downcase(device.value + path[2:]) + "\0").encode("utf-16-le")
+
+
+def _conditions(*parts: tuple[str, int, int]) -> ctypes.Array:
+    """Поле, вид значения и само значение. Разные поля Windows понимает как «и», одинаковые как «или»."""
+    conds = (CONDITION * len(parts))()
+    for cond, (field, kind, value) in zip(conds, parts):
+        cond.fieldKey = GUID.of(field)
+        cond.value.type = kind
+        if kind == TYPE_UINT16:
+            cond.value.v.uint16 = value
+        else:
+            cond.value.v.ptr = value
+    return conds
+
+
+@contextmanager
+def _app(path: str) -> Iterator[int]:
+    """Имя программы для правила. Живёт, пока правило добавляется."""
+    own = native_id(path)
+    data = ctypes.create_string_buffer(own, len(own))
+    blob = BLOB(len(own), ctypes.addressof(data))
+    yield ctypes.addressof(blob)
+
+
+@contextmanager
+def _owners(*sids: str) -> Iterator[int]:
+    """Пропуск, по которому фильтр узнаёт, от чьего имени открыто соединение."""
+    convert = winapi.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW
+    convert.argtypes = [w.LPCWSTR, w.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+    descriptor, size = ctypes.c_void_p(), w.DWORD()
+    text = "O:SYG:SYD:" + "".join(f"(A;;CCRC;;;{sid})" for sid in sids)
+    if not convert(text, 1, ctypes.byref(descriptor), ctypes.byref(size)):
+        raise WinError("Пропуск для фильтра", ctypes.get_last_error())
+    try:
+        blob = BLOB(size.value, descriptor.value)
+        yield ctypes.addressof(blob)
+    finally:
+        winapi.kernel32.LocalFree(descriptor)
 
 
 def service_sid(name: str) -> str:
@@ -178,49 +222,49 @@ class Muter:
         if code:
             raise WinError(f"Не нашла файл {path}", code)
         try:
-            own = native_id(path)
-            data = ctypes.create_string_buffer(own, len(own))
-            second = BLOB(len(own), ctypes.addressof(data))
-            # два условия по одному полю Windows понимает как «или»
-            conds = (CONDITION * 2)()
-            for cond, address in zip(conds, (ctypes.cast(blob, ctypes.c_void_p).value, ctypes.addressof(second))):
-                cond.fieldKey = GUID.of(CONDITION_APP)
-                cond.matchType = 0
-                cond.value.type = TYPE_BLOB
-                cond.value.v.ptr = address
-            self._rules[key] = self._block(conds, "Программа заглушена")
+            with _app(path) as own:
+                both = [(CONDITION_APP, TYPE_BLOB, name) for name in (ctypes.cast(blob, ctypes.c_void_p).value, own)]
+                self._rules[key] = self._block(_conditions(*both), "Программа заглушена")
         finally:
             self._api.FwpmFreeMemory0(ctypes.byref(blob))
         return True
 
     def add_service(self, name: str) -> bool:
-        """Закрывает сеть одной службе Windows, не трогая остальные."""
+        """Закрывает сеть одной службе Windows, не трогая остальные. Только то, что она открывает от своего имени."""
         key = f"service:{name.lower()}"
         if key in self._rules:
             return False
         self._open()
-        convert = winapi.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW
-        convert.argtypes = [w.LPCWSTR, w.DWORD, ctypes.c_void_p, ctypes.c_void_p]
-        descriptor, size = ctypes.c_void_p(), w.DWORD()
-        if not convert(f"O:SYG:SYD:(A;;CCRC;;;{service_sid(name)})", 1, ctypes.byref(descriptor), ctypes.byref(size)):
-            raise WinError(f"Служба {name}", ctypes.get_last_error())
-        try:
-            blob = BLOB(size.value, descriptor.value)
-            conds = (CONDITION * 1)()
-            conds[0].fieldKey = GUID.of(CONDITION_USER)
-            conds[0].matchType = 0
-            conds[0].value.type = TYPE_DESCRIPTOR
-            conds[0].value.v.ptr = ctypes.addressof(blob)
-            self._rules[key] = self._block(conds, "Служба Windows ждёт конца игры")
-        finally:
-            winapi.kernel32.LocalFree(descriptor)
+        with _owners(service_sid(name)) as owner:
+            self._rules[key] = self._block(_conditions((CONDITION_USER, TYPE_DESCRIPTOR, owner)), "Служба Windows ждёт конца игры")
         return True
 
-    def _block(self, conds, title: str) -> list[int]:
+    def add_downloads(self) -> bool:
+        """Закрывает загрузки, которые Windows ведёт сама: обновления, магазин, фоновая передача.
+
+        Оптимизация доставки, BITS и центр обновления выходят в сеть от имени того, кто попросил, поэтому
+        правило по службе их не видит (поймано проверкой на Windows Server 2025). Узнаём их сразу по трём
+        приметам: общий процесс служб, чужое имя и порт, по которому Windows качает файлы. Вход в учётную
+        запись и Xbox идёт другим портом, а DNS и проверка интернета работают от своего имени: их не задевает.
+        """
+        if "downloads" in self._rules:
+            return False
+        self._open()
+        title = "Загрузки Windows ждут конца игры"
+        with _app(winapi.system_exe("svchost.exe")) as app, _owners("SY", "IU", winapi.own_sid()) as owner:
+            services = (CONDITION_APP, TYPE_BLOB, app)
+            numbers = self._block(_conditions(
+                services, (CONDITION_USER, TYPE_DESCRIPTOR, owner),
+                (CONDITION_REMOTE_PORT, TYPE_UINT16, FILES_PORT), (CONDITION_REMOTE_PORT, TYPE_UINT16, NEIGHBOURS_PORT)), title, OUTGOING)
+            self._rules["downloads"] = numbers
+            numbers += self._block(_conditions(services, (CONDITION_LOCAL_PORT, TYPE_UINT16, NEIGHBOURS_PORT)), title, INCOMING)
+        return True
+
+    def _block(self, conds, title: str, layers: tuple[str, ...] = LAYERS) -> list[int]:
         """Одно и то же запрещающее правило на всех слоях. Либо встают все, либо ни одного."""
         added: list[int] = []
         try:
-            for layer in LAYERS:
+            for layer in layers:
                 rule = FILTER()
                 rule.displayData = DISPLAY("Nigimi", title)
                 rule.layerKey = GUID.of(layer)

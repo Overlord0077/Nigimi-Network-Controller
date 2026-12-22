@@ -163,7 +163,7 @@ Item {
             anchors.centerIn: parent
             icon: page.card.running ? "gamepad-2" : "folder-search"
             title: page.card.running ? Tr.s.pf_running : Tr.s.pf_missing
-            text: page.card.running ? Tr.s.pf_running_text : Tr.s.pf_missing_text
+            text: !page.card.running ? Tr.s.pf_missing_text : (page.card.key === "gta5" ? Tr.s.pf_running_gta5_text : Tr.s.pf_running_text)
         }
     }
 }

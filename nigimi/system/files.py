@@ -9,6 +9,8 @@ import ctypes
 import heapq
 import os
 import shutil
+import threading
+import time
 from collections.abc import Callable, Iterable
 from ctypes import wintypes as w
 from dataclasses import dataclass, field
@@ -23,6 +25,7 @@ BIG = 100 * MB  # с этого размера файл считается бо�
 MOST = 300
 LINK = 0x400  # ссылка или точка соединения
 CLOUD = 0x400000 | 0x1000 | 0x40000  # файл лежит в облаке, на диске его нет
+LAZY = 1500  # папок в секунду: медленнее этого программа не считает, а ждёт диск
 
 
 @dataclass(slots=True)
@@ -34,6 +37,15 @@ class Folder:
     files: int = 0
     rest: int = 0
     folders: list["Folder"] = field(default_factory=list)
+
+
+class _Step:
+    """Папка в работе. left: сколько ещё не посчитано, считая её саму."""
+
+    __slots__ = ("folder", "path", "parent", "left")
+
+    def __init__(self, folder: Folder, path: str, parent: "_Step | None") -> None:
+        self.folder, self.path, self.parent, self.left = folder, path, parent, 1
 
 
 @dataclass(frozen=True)
@@ -77,43 +89,91 @@ class Map:
         self.skipped = False
         self._skip = {path.lower().rstrip("\\") for path in skip if path}
         self._big: list[tuple[int, str]] = []
+        self._turn = threading.Condition()
+        self._queue: list[_Step] = []
+        self._busy = 0
+        self._opened = 0
+        self._error: Exception | None = None
 
     def build(self, stopped: Callable[[], bool] = lambda: False, progress: Callable[[], None] = lambda: None) -> bool:
         """Обходит весь диск. False, если попросили остановиться."""
-        # обход без рекурсии: папка ждёт в стопке, пока не посчитаны все вложенные
-        stack: list[tuple[Folder, str, list[tuple[Folder, str]]]] = []
-        self._open(self.tree, self.root, stack)
-        while stack:
-            folder, _path, waiting = stack[-1]
-            if waiting:
-                if stopped():
-                    return False
-                child, path = waiting.pop()
-                self._open(child, path, stack)
-                progress()
-                continue
-            stack.pop()
-            folder.folders.sort(key=lambda f: -f.size)
-            if stack:
-                parent = stack[-1][0]
-                parent.size += folder.size
-                parent.files += folder.files
-                if folder.size >= SMALL:
-                    parent.folders.append(folder)
-                else:
-                    parent.rest += folder.size
-        return True
+        self._queue = [_Step(self.tree, self.root, None)]
+        began, workers = time.monotonic(), [self._hire(stopped)]
+        while any(worker.is_alive() for worker in workers):
+            workers[0].join(0.1)
+            progress()
+            spent = time.monotonic() - began
+            # быстрый диск один поток обходит быстрее толпы, а медленный можно спрашивать о нескольких папках сразу
+            if len(workers) == 1 and spent > 0.5 and self._opened < LAZY * spent:
+                workers += [self._hire(stopped) for _ in range(5)]
+        if self._error:
+            raise self._error
+        return not stopped()
 
-    def _open(self, folder: Folder, path: str, stack: list) -> None:
-        waiting: list[tuple[Folder, str]] = []
-        stack.append((folder, path, waiting))
-        if path.lower().rstrip("\\") in self._skip:
+    def _hire(self, stopped: Callable[[], bool]) -> threading.Thread:
+        worker = threading.Thread(target=self._work, args=(stopped,), name="files", daemon=True)
+        worker.start()
+        return worker
+
+    def _work(self, stopped: Callable[[], bool]) -> None:
+        turn = self._turn
+        while True:
+            with turn:
+                while not self._queue and self._busy:
+                    turn.wait()
+                if not self._queue or stopped():
+                    self._queue.clear()
+                    turn.notify_all()
+                    return
+                step = self._queue.pop()  # последняя добавленная: так в очереди копится меньше всего
+                self._busy += 1
+            inside, big = [], []
+            try:
+                inside = self._open(step, big)
+            except Exception as exc:  # noqa: BLE001
+                self._error = exc
+            with turn:
+                self._busy -= 1
+                self._opened += 1
+                self._queue += inside
+                step.left += len(inside)
+                self.seen += step.folder.size
+                self.files += step.folder.files
+                for size, path in big:
+                    self._note(size, path)
+                self._finish(step)
+                if inside or not self._busy:
+                    turn.notify_all()
+
+    @staticmethod
+    def _finish(step: "_Step | None") -> None:
+        """Папка готова, когда готовы все вложенные. Тогда её размер уходит в папку выше."""
+        while step:
+            step.left -= 1
+            if step.left:
+                return
+            folder = step.folder
+            folder.folders.sort(key=lambda f: -f.size)
+            step = step.parent
+            if step:
+                above = step.folder
+                above.size += folder.size
+                above.files += folder.files
+                if folder.size >= SMALL:
+                    above.folders.append(folder)
+                else:
+                    above.rest += folder.size
+
+    def _open(self, step: _Step, big: list[tuple[int, str]]) -> list[_Step]:
+        """Считает файлы одной папки. Возвращает вложенные папки, до них очередь дойдёт позже."""
+        folder, inside = step.folder, []
+        if step.path.lower().rstrip("\\") in self._skip:
             self.skipped = True
-            return
+            return inside
         try:
-            entries = os.scandir(path)
+            entries = os.scandir(step.path)
         except OSError:
-            return
+            return inside
         with entries:
             for entry in entries:
                 try:
@@ -122,7 +182,7 @@ class Map:
                     if attributes & LINK and not attributes & CLOUD or entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
-                        waiting.append((Folder(entry.name), entry.path))
+                        inside.append(_Step(Folder(entry.name), entry.path, step))
                         continue
                 except OSError:
                     continue
@@ -130,10 +190,9 @@ class Map:
                 folder.size += size
                 folder.rest += size
                 folder.files += 1
-                self.seen += size
-                self.files += 1
                 if size >= BIG:
-                    self._note(size, entry.path)
+                    big.append((size, entry.path))
+        return inside
 
     def _note(self, size: int, path: str) -> None:
         if len(self._big) < MOST:

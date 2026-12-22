@@ -18,7 +18,7 @@ from ..core.i18n import explain, tr
 from . import memory, power, procs, registry, services
 
 LOG = log.get("gamemode")
-# оптимизация доставки, фоновая передача и сам центр обновления: их останавливаем
+# оптимизация доставки, фоновая передача и сам центр обновления: их останавливаем до конца игры
 UPDATE_SERVICES = ("DoSvc", "BITS", "wuauserv")
 # а интернет закрываем ещё и тем, кто умеет их разбудить
 FENCED_SERVICES = (*UPDATE_SERVICES, "UsoSvc", "InstallService", "WaaSMedicSvc")
@@ -43,7 +43,7 @@ class GameMode:
         self._calmed: dict[int, tuple[str, int]] = {}
         self._lean: dict[int, tuple[str, int]] = {}
         self._fence = None
-        self.woken = 0  # сколько раз Windows пыталась запустить обновления посреди игры
+        self._keeper: services.Keeper | None = None
         self.active = False
         self.since = 0.0
 
@@ -58,7 +58,7 @@ class GameMode:
             stuck = self._journal.active("session", "game")
             self._before = {**(stuck["before"] if stuck else {}), "calmed": [], "lean": []}
             self._entry = self._journal.open("session", "game", self._before)
-            self.active, self.since, self.woken = True, time.time(), 0
+            self.active, self.since = True, time.time()
             for step in self.STEPS:
                 self._run(step)
 
@@ -159,19 +159,22 @@ class GameMode:
             return done
 
     def keep(self) -> None:
-        """Раз в несколько секунд во время игры: новые фоновые программы и проснувшиеся обновления."""
+        """Раз в несколько секунд во время игры: успокаивает фоновые программы, запущенные уже после старта."""
         self.calm_new()
         self.lean_new()
-        with self._lock:
-            if self.active and self._config["game_updates"] and self._fence is not None:
-                self.woken += sum(services.nudge(name) for name in UPDATE_SERVICES)
+
+    @property
+    def woken(self) -> int:
+        """Сколько раз Windows пыталась запустить обновления посреди игры."""
+        return self._keeper.woken if self._keeper else 0
 
     def _close_road(self) -> bool:
-        """Интернет службам обновления закрывает фильтр Windows. Упадёт программа, исчезнет и он."""
+        """Загрузкам Windows интернет закрывает её же фильтр. Упадёт программа, исчезнет и он."""
         from ..net import wfp
 
         self._fence = wfp.Muter()
         try:
+            self._fence.add_downloads()
             for name in FENCED_SERVICES:
                 self._fence.add_service(name)
             return True
@@ -181,6 +184,10 @@ class GameMode:
             return False
 
     def _open_road(self) -> None:
+        if self._keeper is not None:
+            LOG.info("Обновления просыпались во время игры: %s", self._keeper.woken)
+            self._keeper.close()
+            self._keeper = None
         if self._fence is not None:
             self._fence.close()
             self._fence = None
@@ -190,8 +197,6 @@ class GameMode:
         names = [name for name in UPDATE_SERVICES if services.running(name)]
         left = self._before.pop("services", [])
         self._remember(services=[name for name in UPDATE_SERVICES if name in names or name in left])
-        if not names:
-            return (OK, tr("step_updates_fenced")) if fenced else (SKIP, tr("step_updates_none"))
         stopped, stuck = [], []
         for name in names:
             try:
@@ -199,8 +204,11 @@ class GameMode:
             except OSError as exc:
                 LOG.warning("Служба %s: %s", name, exc)
                 stuck.append(name)
-        if fenced:  # даже если служба не послушалась, качать ей больше нечем
+        self._keeper = services.Keeper(UPDATE_SERVICES)
+        if fenced and not stuck:
             return OK, tr("step_updates_fenced")
+        if not names:
+            return SKIP, tr("step_updates_none")
         if not stopped:
             return FAIL, tr("step_updates_fail")
         return OK, tr("step_updates_ok", n=len(stopped)) if not stuck else tr("step_updates_part", n=len(stopped), all=len(names))

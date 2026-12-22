@@ -16,8 +16,15 @@ BALANCED, HIGH, OURS = "balanced", "high", "ours"
 @pytest.fixture
 def pc(monkeypatch):
     """Кусочек Windows: план питания, одно значение реестра, службы обновлений и фоновые программы."""
-    state = types.SimpleNamespace(plan=BALANCED, bar=None, running={"DoSvc", "BITS"}, broken=False, wall=True, fenced=False,
-                                  apps={}, weight={}, squeezed=[], priority={})
+    state = types.SimpleNamespace(plan=BALANCED, bar=None, running={"DoSvc", "BITS"}, stubborn=set(), broken=False,
+                                  wall=True, fenced=False, keeper=None, apps={}, weight={}, squeezed=[], priority={})
+
+    class Keeper:
+        def __init__(self, names):
+            self.names, self.woken, state.keeper = names, 0, self
+
+        def close(self):
+            state.keeper = None
 
     def restore(before):
         if state.broken:
@@ -33,10 +40,14 @@ def pc(monkeypatch):
     monkeypatch.setattr(gamemode, "registry", types.SimpleNamespace(
         DWORD=4, read=lambda *_: state.bar, write=lambda *a: setattr(state, "bar", (a[3], a[4])),
         restore=lambda *a: setattr(state, "bar", a[3] and tuple(a[3]))))
+    def close_road(mode):
+        state.fenced = state.wall
+        mode._fence = types.SimpleNamespace(close=lambda: setattr(state, "fenced", False)) if state.wall else None
+        return state.wall
+
     monkeypatch.setattr(gamemode, "services", types.SimpleNamespace(
-        running=lambda n: n in state.running, start=state.running.add,
-        stop=lambda n: state.running.discard(n) or True,
-        nudge=lambda n: n in state.running and state.running.discard(n) is None))
+        running=lambda n: n in state.running, start=state.running.add, Keeper=Keeper,
+        stop=lambda n: n not in state.stubborn and (state.running.discard(n) or True)))
     monkeypatch.setattr(gamemode, "procs", types.SimpleNamespace(
         by_exe=lambda: state.apps, KNOWN={"browser.exe": ("Браузер", 0)}, UNTOUCHABLE=set(), FREE=0, LIMIT=1, MUTE=2,
         calm=lambda pid: state.priority.setdefault(pid, 32) and state.priority.update({pid: 64}) or 32,
@@ -44,9 +55,7 @@ def pc(monkeypatch):
     monkeypatch.setattr(gamemode, "memory", types.SimpleNamespace(
         VERY_LOW=1, importance=lambda pid: state.weight.setdefault(pid, 5), let_go=state.squeezed.append,
         set_importance=lambda pid, level: state.weight.update({pid: level}) is None))
-    monkeypatch.setattr(GameMode, "_close_road", lambda _self: setattr(state, "fenced", state.wall) or setattr(
-        _self, "_fence", object() if state.wall else None) or state.wall)
-    monkeypatch.setattr(GameMode, "_open_road", lambda _self: setattr(state, "fenced", False) or setattr(_self, "_fence", None))
+    monkeypatch.setattr(GameMode, "_close_road", close_road)
     return state
 
 
@@ -116,11 +125,12 @@ def test_updates_stay_without_internet_until_the_end(pc):
     mode = new_mode()
     mode.start()
     assert pc.fenced and not pc.running
-    pc.running |= {"BITS", "DoSvc"}  # Windows подняла их сама
-    mode.keep()
-    assert mode.woken == 2 and not pc.running
+    assert pc.keeper.names == gamemode.UPDATE_SERVICES  # поднимет их сама Windows, сторож остановит снова
+    pc.keeper.woken = 2
+    assert mode.woken == 2
     mode.stop()
-    assert not pc.fenced and pc.running == {"DoSvc", "BITS"}
+    assert not pc.fenced and pc.keeper is None and mode.woken == 0
+    assert pc.running == {"DoSvc", "BITS"}
 
 
 def test_updates_are_stopped_even_without_the_wall(pc):
@@ -128,10 +138,16 @@ def test_updates_are_stopped_even_without_the_wall(pc):
     pc.wall = False
     mode = GameMode(Config(), Journal(), lambda _rules: {}, lambda step, state, text: seen.setdefault(step, []).append(state))
     mode.start()
-    assert not pc.running and seen["updates"][-1] == gamemode.OK
-    pc.running.add("BITS")
-    mode.keep()  # без стены гоняться за службами бесполезно: они качают между проверками
-    assert mode.woken == 0
+    assert not pc.running and seen["updates"][-1] == gamemode.OK and pc.keeper
+    mode.stop()
+    assert pc.keeper is None and pc.running == {"DoSvc", "BITS"}
+
+
+def test_service_that_refused_to_stop_is_not_hidden(pc):
+    i18n.use("ru")
+    pc.stubborn, seen = {"BITS"}, {}
+    GameMode(Config(), Journal(), lambda _rules: {}, lambda *step: seen.__setitem__(step[0], step[1:])).start()
+    assert seen["updates"] == (gamemode.OK, i18n.tr("step_updates_part", n=1, all=2))
 
 
 def test_background_gives_memory_and_takes_it_back(pc):

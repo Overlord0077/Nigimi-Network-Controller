@@ -1,6 +1,9 @@
 """Карта диска, запреты на удаление, занятый кэш и автозагрузка."""
 
+import os
 import struct
+import threading
+import time
 
 import pytest
 
@@ -118,3 +121,32 @@ def test_running_game_files_stay_closed():
     finally:
         winapi.keep_closed([])
     assert winapi.may_open("D:\\Games\\GTA\\GTA5.exe")
+
+
+def test_slow_disk_is_asked_in_parallel(tmp_path, monkeypatch):
+    """Диск отвечает медленно: подключаются ещё потоки, а размеры всё равно сходятся."""
+    for a in range(12):
+        for b in range(12):
+            folder = tmp_path / f"a{a}" / f"b{b}"
+            folder.mkdir(parents=True)
+            (folder / "file").write_bytes(b"x" * (a + 1))
+    real, crew = os.scandir, set()
+
+    def slow(path):
+        crew.add(threading.get_ident())
+        time.sleep(0.01)
+        return real(path)
+
+    monkeypatch.setattr(files.os, "scandir", slow)
+    chart = Map(str(tmp_path))
+    assert chart.build()
+    assert (chart.tree.size, chart.tree.files) == (12 * sum(range(1, 13)), 144) == (chart.seen, chart.files)
+    assert len(crew) > 1
+
+
+def test_broken_folder_does_not_hang(tmp_path, monkeypatch):
+    (tmp_path / "a").mkdir()
+    chart = Map(str(tmp_path))
+    monkeypatch.setattr(chart, "_open", lambda _step, _big: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        chart.build()

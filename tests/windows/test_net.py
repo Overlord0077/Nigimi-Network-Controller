@@ -2,19 +2,23 @@
 
 import ctypes
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import psutil
 import pytest
 
 from nigimi.core import paths
 from nigimi.net import divert, etw, peers, route, wfp
 from nigimi.net.client import EngineClient
 from nigimi.net.ping import Pinger
-from nigimi.system import winapi
+from nigimi.system import services, winapi
 
 BIG = "https://github.com/astral-sh/ruff/releases/download/0.6.9/ruff-x86_64-pc-windows-msvc.zip"
 SOURCES = (
@@ -229,71 +233,229 @@ def test_speed_counter(client, curls, report):
     assert size * 0.85 < sum(speeds) < size * 1.15
 
 
-# --- обновления Windows без интернета -------------------------------------------------------------------------
+# --- обновления Windows ждут конца игры -------------------------------------------------------------------------
+
+class Feed:
+    """Неторопливый сайт на этом же компьютере: видит, сколько байт у него забрали и кто."""
+
+    SIZE, RATE = 400 * KB * KB, 8 * KB * KB
+
+    def __init__(self) -> None:
+        feed, self.taken, self.guests = self, 0, set()
+
+        class Page(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_args) -> None:
+                pass
+
+            def _head(self, first: int, last: int) -> None:
+                part = bool(self.headers.get("Range"))
+                self.send_response(206 if part else 200)
+                for name, value in (("Content-Length", last - first + 1), ("Accept-Ranges", "bytes"), ("ETag", '"1"'),
+                                    ("Last-Modified", "Tue, 01 Dec 2026 00:00:00 GMT"), ("Content-Type", "application/zip")):
+                    self.send_header(name, str(value))
+                if part:
+                    self.send_header("Content-Range", f"bytes {first}-{last}/{feed.SIZE}")
+                self.end_headers()
+
+            def do_HEAD(self) -> None:
+                self._head(0, feed.SIZE - 1)
+
+            def do_GET(self) -> None:
+                feed.guests.update(c.pid for c in psutil.net_connections("tcp") if c.laddr and c.laddr.port == self.client_address[1])
+                found = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+                first, last = (int(found[1]), int(found[2] or feed.SIZE - 1)) if found else (0, feed.SIZE - 1)
+                self._head(first, last)
+                try:
+                    for _ in range((last - first + 1) // 65536 + 1):
+                        self.wfile.write(b"z" * min(65536, last - first + 1))
+                        feed.taken += 65536
+                        time.sleep(65536 / feed.RATE)
+                except OSError:
+                    pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 80), Page)
+        self._server.daemon_threads = True
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def take(self, job) -> tuple[float, str]:
+        """Сколько мегабайт ушло за время работы и что ответила сама работа."""
+        self.taken = 0
+        answer = job(f"http://127.0.0.1/{time.monotonic_ns()}.zip")  # новое имя: оптимизация доставки помнит старые файлы
+        return round(self.taken / KB / KB, 1), " ".join(answer.split())[:120]
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.fixture(scope="module")
+def feed():
+    """Обновления Windows качает с 80-го порта. На сервере GitHub он занят сайтом-заглушкой."""
+    subprocess.run(["net", "stop", "W3SVC", "/y"], capture_output=True)
+    site = Feed()
+    yield site
+    site.close()
+    subprocess.run(["net", "start", "W3SVC"], capture_output=True)
+
 
 @pytest.fixture()
-def probe(tmp_path):
-    """Служба на минуту: у её процесса такой же паспорт, как у служб обновления."""
-    name, out = "NigimiProbe", tmp_path / "ответ.txt"
-    script = tmp_path / "probe.cmd"
+def fence():
+    """Те же правила, что ставит игровой режим."""
+    muter = wfp.Muter()
+    yield muter
+    muter.close()
 
-    def ask() -> str:
-        """Код ответа сайта, 000: соединиться не вышло."""
-        out.unlink(missing_ok=True)
-        subprocess.run(["sc.exe", "start", name], capture_output=True)  # это не настоящая служба, поэтому ошибка 1053
-        for _ in range(80):
-            if out.exists() and (text := out.read_text().strip()):
-                return text
-            time.sleep(0.25)
-        return "нет ответа"
 
-    script.write_text(f'@start "" /b "{winapi.system_exe("curl.exe")}" -s -o NUL --max-time 8 -w "%%{{http_code}}" {SMALL} > "{out}"\r\n',
-                      encoding="mbcs")
-    subprocess.run(["sc.exe", "create", name, "binPath=", f'{winapi.system_exe("cmd.exe")} /c "{script}"', "start=", "demand"],
+@pytest.fixture()
+def probe():
+    """Служба на минуту: curl, у которого такой же паспорт, как у служб Windows."""
+    name = "NigimiProbe"
+    subprocess.run(["sc.exe", "create", name, "start=", "demand",
+                    "binPath=", f"{winapi.system_exe('curl.exe')} -s -o NUL --max-time 3 http://127.0.0.1/probe.zip"],
                    check=True, capture_output=True)
     subprocess.run(["sc.exe", "sidtype", name, "unrestricted"], check=True, capture_output=True)
-    yield name, ask
+    yield name
     subprocess.run(["sc.exe", "delete", name], capture_output=True)
 
 
-def test_service_without_internet(probe, curls, report):
-    name, ask = probe
-    assert ask() == "204"
-    muter = wfp.Muter()
+def test_service_without_internet(feed, probe, fence, curls, report):
+    def start(_url: str) -> str:
+        """Настоящей службой curl не станет, и Windows ответит ошибкой 1053. Но скачать он успеет."""
+        return subprocess.run(["sc.exe", "start", probe], capture_output=True, text=True).stdout
+
+    before = feed.take(start)
+    assert fence.add_service(probe)
+    during, others = feed.take(start), reachable(curls[1])
+    fence.close()
+    after = feed.take(start)
+    report(f"служба со своим именем: обычно {before[0]} МБ, под фильтром {during[0]}, потом {after[0]}, остальные в сети: {others}")
+    assert during[0] == 0 and others
+    assert before[0] > 5 and after[0] > 5
+
+
+def _powershell(script: str, seconds: float = 60) -> str:
     try:
-        assert muter.add_service(name)
-        during = ask()
-        report(f"служба под фильтром ответила {during}, остальные программы в сети: {reachable(curls[1])}")
-        assert during == "000" and reachable(curls[1])
-    finally:
-        muter.close()
-    assert ask() == "204"
+        done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                              capture_output=True, text=True, timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return "не дождалась"
+    return done.stdout.strip() or "ошибка: " + " ".join(done.stderr.split())[:300]
 
 
-def _bits(folder, seconds=20):
-    """Настоящая фоновая передача Windows: состояние и сколько байт пришло."""
-    script = (f"$j = Start-BitsTransfer -Source '{BIG}' -Destination '{folder}' -Asynchronous -Priority Foreground;"
-              f"$end = (Get-Date).AddSeconds({seconds});"
-              "while ((Get-Date) -lt $end -and $j.JobState -in 'Queued','Connecting','Transferring') {"
-              " Start-Sleep -Milliseconds 300; $j = Get-BitsTransfer -JobId $j.JobId };"
-              "\"$($j.JobState) $($j.BytesTransferred)\"; Remove-BitsTransfer $j")
-    done = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True)
-    return (done.stdout.strip() or done.stderr.strip()[-300:])
-
-
-def test_background_transfer_stops(tmp_path, report):
-    """BITS вживую. В журнал, без строгих требований: на сервере он капризничает и сам по себе."""
-    before = _bits(tmp_path)
-    muter = wfp.Muter()
+def _as_system(script: str, seconds: float = 60) -> str:
+    """То же самое, но просит не человек, а сама Windows."""
+    # временную папку pytest видит только тот, кто её создал
+    text, out = (Path(os.environ["SystemRoot"], "Temp", f"nigimi_probe.{kind}") for kind in ("ps1", "txt"))
+    text.write_text(f"$r = & {{ {script} }} 2>&1 | Out-String\n[IO.File]::WriteAllText('{out}', \"$r .\")", encoding="utf-8-sig")
+    out.unlink(missing_ok=True)
+    run = f'powershell -NoProfile -ExecutionPolicy Bypass -File "{text}"'
+    subprocess.run(["schtasks", "/create", "/f", "/tn", "NigimiProbe", "/ru", "SYSTEM", "/sc", "once", "/st", "00:00", "/tr", run],
+                   check=True, capture_output=True)
     try:
-        for name in ("BITS", "DoSvc", "wuauserv", "UsoSvc", "InstallService", "WaaSMedicSvc"):
-            assert muter.add_service(name), name
-        during = _bits(tmp_path, 12)
+        subprocess.run(["schtasks", "/run", "/tn", "NigimiProbe"], check=True, capture_output=True)
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if out.exists() and (answer := out.read_text(encoding="utf-8")):
+                return answer
+            time.sleep(0.25)
+        return "не дождалась"
     finally:
-        muter.close()
-    report(f"фоновая передача: обычно «{before}», во время игры «{during}»")
-    if before.startswith("Transferred"):
-        assert not during.startswith("Transferred")
+        subprocess.run(["schtasks", "/delete", "/f", "/tn", "NigimiProbe"], capture_output=True)
+        text.unlink(missing_ok=True)
+        out.unlink(missing_ok=True)
+
+
+DELIVERY = r"""
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Threading;
+[StructLayout(LayoutKind.Sequential)] public struct Status { public ulong Total; public ulong Got; public int State; public int Error; public int More; }
+[ComImport, Guid("FBBD7FC0-C147-4727-A38D-827EF071EE77"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IDownload {
+  void Start(IntPtr ranges); void Pause(); void Abort(); void Finish(); void GetStatus(out Status status);
+  void GetProperty(int id, out object value); void SetProperty(int id, ref object value);
+}
+[ComImport, Guid("400E2D4A-1431-4C1A-A748-39CA472CFDB1"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IManager { void Create(out IDownload download); void List(IntPtr category, out IntPtr list); }
+public static class Delivery {
+  [DllImport("ole32.dll")] static extern int CoSetProxyBlanket(IDownload proxy,
+    uint authn, uint authz, IntPtr name, uint level, uint act, IntPtr who, uint flags);
+  public static string Get(string url, string path, int seconds) {
+    IManager manager = (IManager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("5b99fa76-721c-423c-adac-56d03c8a8007")));
+    IDownload d; manager.Create(out d);
+    CoSetProxyBlanket(d, 0xFFFFFFFF, 0, new IntPtr(-1), 0, 3, IntPtr.Zero, 0x20);
+    object v = url; d.SetProperty(1, ref v); v = path; d.SetProperty(4, ref v); v = true; d.SetProperty(11, ref v);
+    d.Start(IntPtr.Zero);
+    Status s; DateTime end = DateTime.Now.AddSeconds(seconds);
+    do { Thread.Sleep(300); d.GetStatus(out s); } while (DateTime.Now < end && s.State != 2 && s.State != 5);
+    try { d.Abort(); } catch (Exception) { }
+    return s.State + " 0x" + s.Error.ToString("x");
+  }
+}
+'@
+[Delivery]::Get("@URL", "@PATH", 6)
+"""
+
+
+def _delivery(url: str) -> str:
+    """Загрузка через оптимизацию доставки, как у магазина и центра обновления."""
+    return DELIVERY.replace("@URL", url).replace("@PATH", rf"C:\Users\Public\{url[-12:]}")
+
+
+def _bits(url: str) -> str:
+    """Фоновая передача, как у программ обновления браузеров."""
+    return (f"$j = Start-BitsTransfer -Source '{url}' -Destination 'C:\\Users\\Public\\{url[-12:]}' -Asynchronous -Priority Foreground;"
+            "Start-Sleep 6; $j.JobState; Get-BitsTransfer | Remove-BitsTransfer")
+
+
+ROADS = {"оптимизация доставки": _delivery, "фоновая передача": _bits}
+
+
+@pytest.mark.parametrize("road", ROADS)
+@pytest.mark.parametrize("ask", [_powershell, _as_system], ids=["человек", "система"])
+def test_windows_downloads_nothing_during_a_game(feed, fence, report, road, ask):
+    before = feed.take(lambda url: ask(ROADS[road](url)))
+    assert fence.add_downloads()
+    during = feed.take(lambda url: ask(ROADS[road](url)))
+    fence.close()
+    after = feed.take(lambda url: ask(ROADS[road](url)))
+    names = {winapi.process_path(pid) for pid in feed.guests}
+    report(f"{road}, просит {'система' if ask is _as_system else 'человек'}: обычно {before}, во время игры {during}, потом {after}, качал {names}")
+    assert during[0] == 0
+    assert before[0] > 5 and after[0] > 5
+
+
+def test_woken_service_stops_at_once(feed, report):
+    """Порт у загрузки может быть любой, поэтому службы ещё и останавливаются. Сколько они успеют скачать."""
+    got = {}
+    for road, name in (("фоновая передача", "BITS"), ("оптимизация доставки", "DoSvc")):
+        usual = feed.take(lambda url: _powershell(ROADS[road](url)))
+        keeper = services.Keeper((name,))
+        try:
+            got[road] = usual, feed.take(lambda url: _powershell(ROADS[road](url), 20)), keeper.woken
+        finally:
+            keeper.close()
+    report(f"только остановка служб, без фильтра: {got}")
+    assert all(during[0] < usual[0] / 3 for usual, during, _ in got.values())
+
+
+def test_windows_update_waits(fence, report):
+    """Настоящий центр обновления Windows: во время игры поиск не доходит до конца, после неё работает."""
+    ask = ("$s = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher(); $t = Get-Date;"
+           "try { $r = $s.Search('IsInstalled=0'); \"found $($r.Updates.Count)\" } catch {"
+           " $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; '0x{0:x}' -f $e.HResult };"
+           "\"in $([int]((Get-Date) - $t).TotalSeconds) s\"")
+    fence.add_downloads()
+    keeper = services.Keeper(("wuauserv",))
+    try:
+        during = " ".join(_powershell(ask, 30).split())
+    finally:
+        keeper.close()
+        fence.close()
+    after = " ".join(_powershell(ask, 100).split())
+    report(f"поиск обновлений: во время игры «{during}», потом «{after}»")
+    assert "found" not in during and "found" in after
 
 
 # --- с кем говорит игра ------------------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ def test_ping_summary():
     assert result["ping"] == pytest.approx(11)
     assert result["jitter"] == pytest.approx(1.5)
     assert result["loss"] == pytest.approx(25)
-    assert ping.summary([])["ping"] == -1
+    assert ping.summary([]) == {"ping": -1.0, "jitter": -1.0, "loss": -1.0}
     assert ping.summary([-1, -1]) == {"ping": -1.0, "jitter": -1.0, "loss": 100.0}
 
 
