@@ -25,24 +25,24 @@ void main() {
     float s = (a - gap * 0.5) / (1.0 - gap);      // 0..1 вдоль дуги
     float w = arcWidth * 0.5;
 
-    float span = (1.0 - gap) * TAU * R;
-    float along = s * span;
-    float dTrack = length(vec2(max(max(-along, along - span), 0.0), r - R));
     float v = clamp(value, 0.0, 1.0);
-    float dArc = length(vec2(max(max(-along, along - v * span), 0.0), r - R));
-
-    float seg = 1.0;
-    float ticks = abs(fract(s * 30.0) - 0.5) * span / 30.0;
-    seg = smoothstep(0.6, 0.6 + px, ticks - 0.2);
+    // за концами дуги расстояние меряем до самих концов, иначе снизу виден шов
+    float startA = (gap * 0.5 - 0.5) * TAU;
+    float stopA = (0.5 - gap * 0.5) * TAU;
+    float endA = (gap * 0.5 + v * (1.0 - gap) - 0.5) * TAU;
+    vec2 tip = vec2(sin(endA), -cos(endA)) * R;
+    float toStart = length(p - vec2(sin(startA), -cos(startA)) * R);
+    float toStop = length(p - vec2(sin(stopA), -cos(stopA)) * R);
+    float dt = length(p - tip);
+    float dTrack = s >= 0.0 && s <= 1.0 ? abs(r - R) : min(toStart, toStop);
+    float dArc = s >= 0.0 && s <= v ? abs(r - R) : min(toStart, dt);
 
     vec3 col = mix(colorA.rgb, colorB.rgb, clamp(s, 0.0, 1.0));
     float tr = (1.0 - smoothstep(w - px, w + px, dTrack)) * track.a;
     float ar = (1.0 - smoothstep(w - px, w + px, dArc)) * step(0.002, v);
-    float gl = exp(-max(dArc - w, 0.0) / 4.5) * glow * step(0.002, v);
-
-    float endA = (gap * 0.5 + v * (1.0 - gap) - 0.5) * TAU;
-    vec2 tip = vec2(sin(endA), -cos(endA)) * R;
-    float dt = length(p - tip);
+    vec2 border = size * 0.5 - abs(p);            // к краю элемента свечение гаснет до нуля
+    float fade = smoothstep(0.0, 9.0, min(border.x, border.y));
+    float gl = exp(-max(dArc - w, 0.0) / 4.5) * glow * step(0.002, v) * fade;
     float tipDot = (1.0 - smoothstep(w * 0.55 - px, w * 0.55 + px, dt)) * step(0.002, v);
 
     vec3 rgb = track.rgb * tr;

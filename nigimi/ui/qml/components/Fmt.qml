@@ -14,6 +14,10 @@ QtObject {
     }
     function size(bytes) { var p = pair(bytes); return p[0] + " " + p[1] }
     function speed(bytes) { var p = pair(bytes); return p[0] + " " + p[1] + Tr.s.u_per_s }
+    function limit(bytes) {  // ровные числа без лишнего нуля: «2 МБ/с», а не «2,0 МБ/с»
+        var mega = bytes >= 1048576, v = bytes / (mega ? 1048576 : 1024)
+        return num(v, v % 1 === 0 ? 0 : 1) + " " + (mega ? Tr.s.u_mb : Tr.s.u_kb) + Tr.s.u_per_s
+    }
     function speedPair(bytes) { var p = pair(bytes); return [p[0], p[1] + Tr.s.u_per_s] }
     function percent(v) { return v < 0 ? "–" : Math.round(v) + "%" }
     function ms(v) { return v < 0 ? "–" : String(Math.round(v)) }

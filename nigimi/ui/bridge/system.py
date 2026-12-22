@@ -28,7 +28,7 @@ class Tweaks(QObject):
         self._journal = journal
         self._box = tweaks.TweakBox(journal)
         self._loaded = False
-        self._items = DictListModel({"key": "", "group": "", "icon": "", "state": "off", "busy": False,
+        self._items = DictListModel({"key": "", "group": "", "icon": "", "mode": "off", "busy": False,
                                      "recommended": False, "reboot": False, "relogin": False, "ours": False},
                                     "key", self)
 
@@ -42,7 +42,7 @@ class Tweaks(QObject):
                 except OSError:
                     LOG.exception("Состояние %s не прочиталось", tweak.key)
                     continue
-                rows.append({"key": tweak.key, "group": tweak.group, "icon": tweak.icon, "state": state,
+                rows.append({"key": tweak.key, "group": tweak.group, "icon": tweak.icon, "mode": state,
                              "recommended": tweak.recommended, "reboot": tweak.reboot, "relogin": tweak.relogin,
                              "ours": self._journal.active("tweak", tweak.key) is not None})
             return rows
@@ -60,7 +60,7 @@ class Tweaks(QObject):
         self._items.update(key, busy=True)
 
         def finish(state: str) -> None:
-            self._items.update(key, busy=False, state=state, ours=self._journal.active("tweak", key) is not None)
+            self._items.update(key, busy=False, mode=state, ours=self._journal.active("tweak", key) is not None)
             row = self._items.find(key) or {}
             text = tr("tweak_done_on" if on else "tweak_done_off", name=tr(f"tw_{key}"))
             if row.get("reboot"):
@@ -80,7 +80,7 @@ class Tweaks(QObject):
     @Slot()
     def applyRecommended(self) -> None:
         """Включает советуемые твики по очереди, каждый со своей проверкой."""
-        wanted = [row["key"] for row in self._items.rows() if row["recommended"] and row["state"] != "on"]
+        wanted = [row["key"] for row in self._items.rows() if row["recommended"] and row["mode"] != "on"]
         if not wanted:
             self.toast.emit("info", tr("tweak_all_done"))
             return
@@ -106,13 +106,10 @@ class Tweaks(QObject):
 
         self._jobs.run(work, finish)
 
-    def undo(self, entry: dict) -> None:
-        self._box.undo(entry)
-
     items = Property(QObject, lambda self: self._items, constant=True)
     loaded = Property(bool, lambda self: self._loaded, notify=changed)
-    onCount = Property(int, lambda self: sum(row["state"] == "on" for row in self._items.rows()), notify=changed)
-    todoCount = Property(int, lambda self: sum(row["recommended"] and row["state"] != "on"
+    onCount = Property(int, lambda self: sum(row["mode"] == "on" for row in self._items.rows()), notify=changed)
+    todoCount = Property(int, lambda self: sum(row["recommended"] and row["mode"] != "on"
                                                for row in self._items.rows()), notify=changed)
 
 
@@ -126,7 +123,7 @@ class Cleanup(QObject):
         self._busy = ""
         self._scanned = False
         self._known = {item.key: item for item in cleanup.items()}
-        self._items = DictListModel({"key": "", "icon": "", "size": 0.0, "files": 0, "checked": True, "state": "",
+        self._items = DictListModel({"key": "", "icon": "", "size": 0.0, "files": 0, "checked": True, "mode": "",
                                      "confirm": False}, "key", self)
         self._items.reset([{"key": item.key, "icon": item.icon, "checked": item.checked, "confirm": item.confirm}
                            for item in self._known.values()])
@@ -140,12 +137,12 @@ class Cleanup(QObject):
             return
         self._busy = "scan"
         for row in self._rows():
-            self._items.update(row["key"], state="scan")
+            self._items.update(row["key"], mode="scan")
         self.changed.emit()
         left = set(self._known)
 
         def took(key: str, size: int, files: int) -> None:
-            self._items.update(key, size=float(size), files=files, state="")
+            self._items.update(key, size=float(size), files=files, mode="")
             left.discard(key)
             if not left:
                 self._busy, self._scanned = "", True
@@ -169,7 +166,7 @@ class Cleanup(QObject):
             return
         self._busy = "clean"
         for key in wanted:
-            self._items.update(key, state="clean")
+            self._items.update(key, mode="clean")
         self.changed.emit()
 
         def work() -> tuple[int, int]:
@@ -178,7 +175,7 @@ class Cleanup(QObject):
                 freed, _done, busy = cleanup.clean(self._known[key])
                 total += freed
                 held += busy
-                self._jobs.ui(lambda key=key: self._items.update(key, state="done"))
+                self._jobs.ui(lambda key=key: self._items.update(key, mode="done"))
             return total, held
 
         def finish(result: tuple[int, int]) -> None:
@@ -222,23 +219,28 @@ class Tools(QObject):
         self._items = DictListModel({"key": "", "icon": "", "danger": False, "busy": False}, "key", self)
         self._items.reset([{"key": tool.key, "icon": tool.icon, "danger": tool.danger} for tool in tools.TOOLS])
         self._plans = DictListModel({"key": "", "name": "", "current": False}, "key", self)
+        self._has_max = True  # пока не узнали планы, кнопку «максимум» не показываем
 
     @Slot(str)
     def run(self, key: str) -> None:
         row = self._items.find(key)
         if not row or row["busy"]:
             return
-        self._items.update(key, busy=True)
+        self._mark(key, True)
 
         def finish(text: str) -> None:
-            self._items.update(key, busy=False)
+            self._mark(key, False)
             self.toast.emit("ok", text)
 
         def fail(error: Exception) -> None:
-            self._items.update(key, busy=False)
+            self._mark(key, False)
             self.toast.emit("bad", short(error))
 
         self._jobs.run(tools.BY_KEY[key].job, finish, fail)
+
+    def _mark(self, key: str, busy: bool) -> None:
+        self._items.update(key, busy=busy)
+        self.changed.emit()
 
     @Slot()
     def refreshPlans(self) -> None:
@@ -246,7 +248,12 @@ class Tools(QObject):
             now = power.active()
             return [{"key": scheme, "name": power.name(scheme), "current": scheme == now} for scheme in power.schemes()]
 
-        self._jobs.run(look, self._plans.reset)
+        def took(rows: list[dict]) -> None:
+            self._plans.reset(rows)
+            self._has_max = any(row["key"] in (power.ULTIMATE, power.OURS) for row in rows)
+            self.changed.emit()
+
+        self._jobs.run(look, took)
 
     @Slot(str)
     def setPlan(self, key: str) -> None:
@@ -263,6 +270,8 @@ class Tools(QObject):
 
     items = Property(QObject, lambda self: self._items, constant=True)
     plans = Property(QObject, lambda self: self._plans, constant=True)
+    pointBusy = Property(bool, lambda self: self._items.find("restore_point")["busy"], notify=changed)
+    hasMax = Property(bool, lambda self: self._has_max, notify=changed)
 
 
 class Dns(QObject):
@@ -294,6 +303,9 @@ class Dns(QObject):
             row.update({k: old[k] for k in ("ms", "loss", "measured", "best") if k in old})
             row["current"] = row["key"] == self._current_key()
         self._servers.reset(rows)
+
+    def relabel(self) -> None:
+        self._fill()
 
     def _current_key(self) -> str:
         if not self._manual:
@@ -410,14 +422,13 @@ class Rollback(QObject):
     reverted = Signal()
     toast = Signal(str, str)
 
-    def __init__(self, jobs: Jobs, journal, tweak_box: Tweaks, parent: QObject | None = None) -> None:
+    def __init__(self, jobs: Jobs, journal, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._jobs = jobs
         self._journal = journal
-        self._tweaks = tweak_box
         self._busy = False
-        self._items = DictListModel({"id": "", "kind": "", "icon": "", "title": "", "detail": "", "when": "",
-                                     "active": False, "busy": False}, "id", self)
+        self._items = DictListModel({"id_": "", "kind": "", "icon": "", "title": "", "detail": "", "when": "",
+                                     "active_": False, "busy": False}, "id_", self)
         self._delay = QTimer(self)
         self._delay.setSingleShot(True)
         self._delay.setInterval(60)
@@ -444,25 +455,15 @@ class Rollback(QObject):
             icon, title, detail = self._describe(entry)
             moment = datetime.fromtimestamp(entry.get("time", time.time()))
             today = moment.date() == datetime.now().date()
-            rows.append({"id": entry["id"], "kind": entry["kind"], "icon": icon, "title": title, "detail": detail,
+            rows.append({"id_": entry["id"], "kind": entry["kind"], "icon": icon, "title": title, "detail": detail,
                          "when": moment.strftime("%H:%M") if today else moment.strftime("%d.%m %H:%M"),
-                         "active": entry["active"]})
-        rows.sort(key=lambda row: not row["active"])
+                         "active_": entry["active"]})
+        rows.sort(key=lambda row: not row["active_"])
         self._items.reset(rows)
         self.changed.emit()
 
-    def _undo(self, entry: dict) -> None:
-        kind = entry["kind"]
-        if kind == "tweak":
-            self._tweaks.undo(entry)
-            return
-        if kind == "dns":
-            dns.restore(entry["key"], entry["before"])
-        elif kind == "power":
-            power.restore(entry["before"])
-        else:
-            return  # игровой режим возвращает свои настройки сам
-        self._journal.close(entry["id"])
+    def relabel(self) -> None:
+        self._delay.start()
 
     @Slot(str)
     def revert(self, ident: str) -> None:
@@ -479,7 +480,7 @@ class Rollback(QObject):
             self._items.update(ident, busy=False)
             self.toast.emit("bad", tr("rb_fail", error=short(error)))
 
-        self._jobs.run(lambda: self._undo(entry), finish, fail)
+        self._jobs.run(lambda: undo_entry(self._journal, entry), finish, fail)
 
     @Slot()
     def revertAll(self) -> None:
@@ -487,7 +488,7 @@ class Rollback(QObject):
         self.changed.emit()
 
         def work() -> int:
-            return undo_everything(self._journal, self._undo)
+            return undo_everything(self._journal, undo_entry)
 
         def finish(failed: int) -> None:
             self._busy = False
@@ -498,9 +499,24 @@ class Rollback(QObject):
         self._jobs.run(work, finish)
 
     items = Property(QObject, lambda self: self._items, constant=True)
-    activeCount = Property(int, lambda self: sum(r["active"] and r["kind"] != "session" for r in self._items.rows()),
+    activeCount = Property(int, lambda self: sum(r["active_"] and r["kind"] != "session" for r in self._items.rows()),
                            notify=changed)
     busy = Property(bool, lambda self: self._busy, notify=changed)
+
+
+def undo_entry(journal, entry: dict) -> None:
+    """Возвращает одно изменение и закрывает запись."""
+    kind = entry["kind"]
+    if kind == "tweak":
+        tweaks.TweakBox(journal).undo(entry)
+        return
+    if kind == "dns":
+        dns.restore(entry["key"], entry["before"])
+    elif kind == "power":
+        power.restore(entry["before"])
+    else:
+        raise ValueError(f"не знаю, как вернуть {kind}")
+    journal.close(entry["id"])
 
 
 def undo_everything(journal, undo) -> int:
@@ -510,7 +526,7 @@ def undo_everything(journal, undo) -> int:
         if entry["kind"] == "session":
             continue
         try:
-            undo(entry)
+            undo(journal, entry)
         except Exception:  # noqa: BLE001
             LOG.exception("Не вернулось: %s %s", entry["kind"], entry["key"])
             failed += 1

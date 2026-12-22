@@ -40,6 +40,7 @@ DEFAULTS: dict[str, Any] = {
     "mini_opacity": 0.92,
     "dns_custom": "",
     "welcome_done": False,
+    "tray_told": False,
 }
 
 

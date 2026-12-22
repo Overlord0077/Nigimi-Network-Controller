@@ -41,7 +41,7 @@ class Game(QObject):
         self._misses = 0
         self._busy = False
         self._looking = False
-        self._steps = DictListModel({"key": "", "icon": "", "enabled": True, "state": "", "detail": ""}, "key", self)
+        self._steps = DictListModel({"key": "", "icon_": "", "on": True, "state_": "", "detail": ""}, "key", self)
         self._games = DictListModel({"key": "", "name": "", "path": "", "source": "", "running": False}, "key", self)
         self._background = DictListModel({"exe": "", "name": "", "path": "", "eco": True, "net": 0, "count": 0},
                                          "exe", self)
@@ -60,12 +60,12 @@ class Game(QObject):
 
     def _refresh_steps(self) -> None:
         known = {row["key"]: row for row in self._steps.rows()}
-        self._steps.reset([{"key": key, "icon": ICONS[key], "enabled": self._config[f"game_{key}"],
-                            "state": known.get(key, {}).get("state", ""),
+        self._steps.reset([{"key": key, "icon_": ICONS[key], "on": self._config[f"game_{key}"],
+                            "state_": known.get(key, {}).get("state_", ""),
                             "detail": known.get(key, {}).get("detail", "")} for key in GameMode.STEPS])
 
     def _from_step(self, key: str, state: str, detail: str) -> None:
-        self._jobs.ui(lambda: self._steps.update(key, state=state, detail=short(detail) if detail else ""))
+        self._jobs.ui(lambda: self._steps.update(key, state_=state, detail=short(detail) if detail else ""))
 
     @Slot(str, bool)
     def setStep(self, key: str, on: bool) -> None:
@@ -94,7 +94,7 @@ class Game(QObject):
         def finish(problems) -> None:
             self._busy = False
             self._auto_started = on and auto
-            failed = [row for row in self._steps.rows() if row["state"] == FAIL]
+            failed = [row for row in self._steps.rows() if row["state_"] == FAIL]
             if on and failed:
                 self.toast.emit("warn", tr("game_on_part", n=len(failed)))
             elif on:
