@@ -85,6 +85,10 @@ Filename: "{app}\Nigimi.exe"; Parameters: "--after-install --autostart"; StatusM
 Filename: "{app}\Nigimi.exe"; Parameters: "--after-install"; StatusMsg: "{cm:Preparing}"; Flags: runhidden; Tasks: not autostart
 Filename: "{app}\Nigimi.exe"; Description: "{cm:LaunchProgram,Nigimi}"; Flags: nowait postinstall skipifsilent runascurrentuser
 
+; папку, которая была до установки, Inno сам не убирает
+[UninstallDelete]
+Type: dirifempty; Name: "{app}"
+
 [Code]
 const
   Installed = 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
