@@ -46,3 +46,77 @@ jobs:
           python -m pytest -q --durations=8 -s ${{ matrix.files }} @only
           if ($LASTEXITCODE -eq 5) { exit 0 }
           exit $LASTEXITCODE
+
+  build:
+    name: Установщик
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: PyInstaller со своим загрузчиком
+        # готовый загрузчик лежит внутри тысяч чужих программ, поэтому антивирусы к нему придираются
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          pip install -r requirements.txt
+          pip install --no-binary pyinstaller pyinstaller==6.21.0
+      - run: python tools/fetch_bin.py
+      - run: python tools/make_icon.py build
+      - name: Программа
+        run: pyinstaller packaging/nigimi.spec --noconfirm --log-level WARN
+      - name: Размер
+        shell: pwsh
+        run: |
+          "{0:N0} МБ" -f ((Get-ChildItem dist/Nigimi -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          Get-ChildItem dist/Nigimi -Recurse -File | Sort-Object Length -Descending | Select-Object -First 25 | ForEach-Object { "{0,9:N0} КБ  {1}" -f ($_.Length / 1KB), $_.FullName.Substring((Resolve-Path dist/Nigimi).Path.Length) }
+      - name: Программа проверяет сама себя
+        shell: pwsh
+        env:
+          NIGIMI_DATA: ${{ runner.temp }}\nigimi-data
+        run: |
+          $p = Start-Process dist/Nigimi/Nigimi.exe -ArgumentList '--selftest', "$PWD\out" -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "не дождалась" }
+          if (Test-Path out/result.json) { Get-Content out/result.json -Encoding utf8 }
+          Get-ChildItem "$env:NIGIMI_DATA" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { "--- $($_.Name)"; Get-Content $_ -Encoding utf8 -Tail 60 }
+          exit $p.ExitCode
+      - name: Установщик
+        shell: pwsh
+        run: |
+          $version = python -c "import nigimi; print(nigimi.__version__)"
+          $numbers = @([regex]::Matches($version, '\d+') | ForEach-Object Value) + @('0','0','0','0')
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DFileVersion=$($numbers[0..3] -join '.')" packaging\nigimi.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "{0:N1} МБ" -f ((Get-Item dist/Nigimi_Setup.exe).Length / 1MB)
+          (Get-FileHash dist/Nigimi_Setup.exe).Hash
+      - name: Установка, обновление и удаление
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 2.0 --pattern '*.exe' --output old.exe
+          ./packaging/check_setup.ps1 -Setup "$PWD\dist\Nigimi_Setup.exe" -OldSetup "$PWD\old.exe"
+          $code = $LASTEXITCODE
+          if ($code -and (Test-Path setup.log)) { Get-Content setup.log -Tail 60 }
+          exit $code
+      - name: Защитник Windows
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $tool = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $tool -SignatureUpdate | Select-Object -Last 2
+          & $tool -Scan -ScanType 3 -File "$PWD\dist\Nigimi_Setup.exe" -DisableRemediation
+          & $tool -Scan -ScanType 3 -File "$PWD\dist\Nigimi" -DisableRemediation
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Nigimi_Setup
+          path: |
+            dist/Nigimi_Setup.exe
+            out
