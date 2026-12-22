@@ -81,6 +81,34 @@ ACTION_BLOCK = 0x1001
 TYPE_UINT8, TYPE_BLOB = 1, 12
 
 
+class _USTRING(ctypes.Structure):
+    _fields_ = [("Length", ctypes.c_uint16), ("MaximumLength", ctypes.c_uint16), ("Buffer", ctypes.c_void_p)]
+
+
+def _downcase(text: str) -> str:
+    """Нижний регистр по правилам ядра Windows, включая кириллицу."""
+    raw = ctypes.create_unicode_buffer(text)
+    out = ctypes.create_unicode_buffer(len(text) + 1)
+    size = len(text.encode("utf-16-le"))
+    source = _USTRING(size, size + 2, ctypes.addressof(raw))
+    target = _USTRING(0, size + 2, ctypes.addressof(out))
+    if ctypes.WinDLL("ntdll").RtlDowncaseUnicodeString(ctypes.byref(target), ctypes.byref(source), False):
+        return text.lower()
+    return out.value
+
+
+def native_id(path: str) -> bytes:
+    """Имя программы в том виде, в каком его видит фильтр Windows.
+
+    Системная FwpmGetAppIdFromFileName0 не переводит в нижний регистр кириллицу, и правило
+    для C:\\Users\\Иван\\... молча не срабатывает. Поэтому считаем имя ещё и сами.
+    """
+    device = ctypes.create_unicode_buffer(1024)
+    if not winapi.kernel32.QueryDosDeviceW(path[:2], device, 1024):
+        raise WinError(f"Не нашла диск {path[:2]}", ctypes.get_last_error())
+    return (_downcase(device.value + path[2:]) + "\0").encode("utf-16-le")
+
+
 class Muter:
     """Держит сеанс фильтрации и правила по путям программ."""
 
@@ -118,6 +146,17 @@ class Muter:
             raise WinError("Слой фильтра не создан", code)
         self._engine = engine
 
+    def windows_id(self, path: str) -> bytes:
+        """Имя программы, как его считает сама Windows (нужно для проверок)."""
+        blob = ctypes.POINTER(BLOB)()
+        code = self._api.FwpmGetAppIdFromFileName0(w.LPCWSTR(path), ctypes.byref(blob))
+        if code:
+            raise WinError(f"Не нашла файл {path}", code)
+        try:
+            return ctypes.string_at(blob.contents.data, blob.contents.size)
+        finally:
+            self._api.FwpmFreeMemory0(ctypes.byref(blob))
+
     def add(self, path: str) -> bool:
         """Закрывает сеть программе. True, если правило новое."""
         key = path.lower()
@@ -130,11 +169,16 @@ class Muter:
             raise WinError(f"Не нашла файл {path}", code)
         added: list[int] = []
         try:
-            cond = CONDITION()
-            cond.fieldKey = GUID.of(CONDITION_APP)
-            cond.matchType = 0
-            cond.value.type = TYPE_BLOB
-            cond.value.v.ptr = ctypes.cast(blob, ctypes.c_void_p).value
+            own = native_id(path)
+            data = ctypes.create_string_buffer(own, len(own))
+            second = BLOB(len(own), ctypes.addressof(data))
+            # два условия по одному полю Windows понимает как «или»
+            conds = (CONDITION * 2)()
+            for cond, address in zip(conds, (ctypes.cast(blob, ctypes.c_void_p).value, ctypes.addressof(second))):
+                cond.fieldKey = GUID.of(CONDITION_APP)
+                cond.matchType = 0
+                cond.value.type = TYPE_BLOB
+                cond.value.v.ptr = address
             for layer in LAYERS:
                 rule = FILTER()
                 rule.displayData = DISPLAY("Nigimi", "Программа заглушена")
@@ -142,8 +186,8 @@ class Muter:
                 rule.subLayerKey = GUID.of(SUBLAYER_KEY)
                 rule.weight.type = TYPE_UINT8
                 rule.weight.v.uint8 = 15
-                rule.numFilterConditions = 1
-                rule.filterCondition = ctypes.pointer(cond)
+                rule.numFilterConditions = len(conds)
+                rule.filterCondition = conds
                 rule.action.type = ACTION_BLOCK
                 number = ctypes.c_uint64()
                 code = self._api.FwpmFilterAdd0(self._engine, ctypes.byref(rule), None, ctypes.byref(number))
