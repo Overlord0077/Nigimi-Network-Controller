@@ -5,10 +5,13 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes as w
 
-from . import winapi
+from . import games, winapi
 
 NORMAL, BELOW, IDLE = 0x20, 0x4000, 0x40
 SET_INFORMATION, QUERY_LIMITED = 0x0200, 0x1000
+DISK_RANK = 33  # номер сведения о процессе: очередь к диску
+DISK_LOW, DISK_USUAL = 1, 2
+DISK_TOO = 0x100000  # пометка рядом с прежним приоритетом: очередь к диску тоже наша
 
 FREE, LIMIT, MUTE = 0, 1, 2
 
@@ -50,6 +53,41 @@ KNOWN: dict[str, tuple[str, int]] = {
     "creative cloud.exe": ("Adobe Creative Cloud", MUTE),
     "ccxprocess.exe": ("Adobe CCX", FREE),
     "searchindexer.exe": ("Windows Search", FREE),
+    # облака и обновления, которые любят проснуться посреди игры
+    "onedrive.sync.service.exe": ("OneDrive", MUTE),
+    "onedrivestandaloneupdater.exe": ("OneDrive Update", MUTE),
+    "braveupdate.exe": ("Brave Update", MUTE),
+    "opera_autoupdate.exe": ("Opera Update", MUTE),
+    "deluge.exe": ("Deluge", MUTE),
+    "tixati.exe": ("Tixati", MUTE),
+    "biglybt.exe": ("BiglyBT", MUTE),
+    # Windows ставит обновления и собирает отчёты: сеть у них общая с системой, а процессор подождёт
+    "tiworker.exe": ("Windows Modules Installer", FREE),
+    "mousocoreworker.exe": ("Windows Update", FREE),
+    "compattelrunner.exe": ("Windows Compatibility", FREE),
+    "backgroundtransferhost.exe": ("Windows Transfer", FREE),
+    "mrt.exe": ("Windows Malicious Removal", FREE),
+    # остальное, что обычно открыто рядом с игрой
+    "claude.exe": ("Claude", FREE),
+    "chatgpt.exe": ("ChatGPT", FREE),
+    "tiktok.exe": ("TikTok", FREE),
+    "thunderbird.exe": ("Thunderbird", FREE),
+    "olk.exe": ("Outlook", FREE),
+    "outlook.exe": ("Outlook", FREE),
+    "winword.exe": ("Word", FREE),
+    "excel.exe": ("Excel", FREE),
+    "notion.exe": ("Notion", FREE),
+    "obsidian.exe": ("Obsidian", FREE),
+    "code.exe": ("Visual Studio Code", FREE),
+    "cursor.exe": ("Cursor", FREE),
+    "docker desktop.exe": ("Docker Desktop", FREE),
+    "phoneexperiencehost.exe": ("Phone Link", FREE),
+    "widgets.exe": ("Windows Widgets", FREE),
+    "xboxpcapp.exe": ("Xbox", FREE),
+    "upc.exe": ("Ubisoft Connect", FREE),
+    "wallpaper32.exe": ("Wallpaper Engine", FREE),
+    "wallpaper64.exe": ("Wallpaper Engine", FREE),
+    "lively.exe": ("Lively Wallpaper", FREE),
 }
 
 # эти процессы не трогаем никогда: от них зависит вход в систему, звук, сеть или сам экран
@@ -63,6 +101,12 @@ UNTOUCHABLE = {
 
 class _THROTTLE(ctypes.Structure):
     _fields_ = [("Version", ctypes.c_uint32), ("ControlMask", ctypes.c_uint32), ("StateMask", ctypes.c_uint32)]
+
+
+def title(exe: str, path: str = "") -> str:
+    """Как назвать программу человеку: знакомое имя, имя из самого файла или просто имя exe."""
+    known = KNOWN.get(exe)
+    return known[0] if known else games.KNOWN.get(exe) or winapi.file_title(path) or exe.removesuffix(".exe").capitalize()
 
 
 def by_exe() -> dict[str, list[int]]:
@@ -102,8 +146,30 @@ def eco(pid: int) -> bool | None:
         winapi.kernel32.CloseHandle(handle)
 
 
+def _disk_rank(handle) -> int:
+    rank = w.ULONG()
+    failed = winapi.ntdll.NtQueryInformationProcess(w.HANDLE(handle), DISK_RANK, ctypes.byref(rank), 4, None)
+    return -1 if failed else rank.value
+
+
+def _set_disk_rank(handle, rank: int) -> bool:
+    value = w.ULONG(rank)
+    return winapi.ntdll.NtSetInformationProcess(w.HANDLE(handle), DISK_RANK, ctypes.byref(value), 4) == 0
+
+
+def disk_rank(pid: int) -> int:
+    """Очередь процесса к диску: 2 обычная, 1 пропускает вперёд остальных, -1 неизвестно."""
+    handle = winapi.kernel32.OpenProcess(QUERY_LIMITED, False, pid)
+    if not handle:
+        return -1
+    try:
+        return _disk_rank(handle)
+    finally:
+        winapi.kernel32.CloseHandle(handle)
+
+
 def calm(pid: int) -> int:
-    """Тихий режим: приоритет ниже обычного и экономные ядра. Возвращает прежний приоритет, 0 при неудаче."""
+    """Тихий режим: процессор и диск после всех, экономные ядра. Возвращает, как было, 0 при неудаче."""
     handle = _open(pid)
     if not handle:
         return 0
@@ -115,6 +181,8 @@ def calm(pid: int) -> int:
             return 0
         state = _THROTTLE(1, 1, 1)
         winapi.kernel32.SetProcessInformation(w.HANDLE(handle), 4, ctypes.byref(state), ctypes.sizeof(state))
+        if _disk_rank(handle) == DISK_USUAL and _set_disk_rank(handle, DISK_LOW):
+            before |= DISK_TOO
         return before
     finally:
         winapi.kernel32.CloseHandle(handle)
@@ -128,6 +196,8 @@ def wake(pid: int, before: int) -> bool:
     try:
         state = _THROTTLE(1, 0, 0)  # решение снова за Windows
         winapi.kernel32.SetProcessInformation(w.HANDLE(handle), 4, ctypes.byref(state), ctypes.sizeof(state))
-        return bool(winapi.kernel32.SetPriorityClass(w.HANDLE(handle), before or NORMAL))
+        if before & DISK_TOO:
+            _set_disk_rank(handle, DISK_USUAL)
+        return bool(winapi.kernel32.SetPriorityClass(w.HANDLE(handle), before & ~DISK_TOO or NORMAL))
     finally:
         winapi.kernel32.CloseHandle(handle)

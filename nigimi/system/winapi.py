@@ -6,7 +6,9 @@ import ctypes
 import os
 import sys
 import uuid
+from collections.abc import Iterable
 from ctypes import wintypes as w
+from functools import lru_cache
 
 WINDOWS = sys.platform == "win32"
 
@@ -37,6 +39,7 @@ if WINDOWS:
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     shell32 = ctypes.WinDLL("shell32", use_last_error=True)
     iphlpapi = ctypes.WinDLL("iphlpapi", use_last_error=True)
+    ntdll = ctypes.WinDLL("ntdll")
 
     kernel32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
     kernel32.OpenProcess.restype = w.HANDLE
@@ -109,10 +112,26 @@ def process_path(pid: int) -> str:
         kernel32.CloseHandle(handle)
 
 
+_closed: tuple[str, ...] = ()
+
+
+def keep_closed(folders: Iterable[str]) -> None:
+    """Папки запущенной игры. Пока она идёт, программа не открывает оттуда ни одного файла, даже ради значка."""
+    global _closed
+    _closed = tuple(folder.lower().rstrip("\\") + "\\" for folder in folders if len(folder) > 3)
+
+
+def may_open(path: str) -> bool:
+    return not path.lower().startswith(_closed) if _closed else True
+
+
 def file_title(path: str) -> str:
     """Название программы из свойств файла: «Google Chrome» вместо chrome.exe."""
-    if not WINDOWS or not path:
-        return ""
+    return _file_title(path) if WINDOWS and path and may_open(path) else ""
+
+
+@lru_cache(maxsize=512)
+def _file_title(path: str) -> str:
     version = ctypes.WinDLL("version")
     size = version.GetFileVersionInfoSizeW(ctypes.c_wchar_p(path), None)
     if not size:
@@ -148,3 +167,20 @@ def explorer_exe() -> str:
 def powershell_exe() -> str:
     root = os.environ.get("SystemRoot", r"C:\Windows")
     return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+
+
+def known_folder(ident: str) -> str:
+    """Папка пользователя по её номеру: «Документы» могли перенести на другой диск или в OneDrive."""
+    if not WINDOWS:
+        return ""
+    found = ctypes.c_wchar_p()
+    if shell32.SHGetKnownFolderPath(ctypes.byref(GUID.of(ident)), 0, None, ctypes.byref(found)):
+        return ""
+    try:
+        return found.value or ""
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(found)
+
+
+DOCUMENTS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}"
+DOWNLOADS = "{374DE290-123F-4565-9164-39C4925E467B}"

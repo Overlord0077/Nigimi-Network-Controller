@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..core import log
-from . import winapi
+from . import games, winapi
 
 LOG = log.get("cleanup")
 DAY = 86400
@@ -37,11 +37,31 @@ class Place:
 
 @dataclass(frozen=True)
 class Item:
+    """busy: пока работает одна из этих программ, её кэш не трогаем."""
+
     key: str
     icon: str
     places: tuple[Place, ...] = ()
     checked: bool = True
     confirm: bool = False
+    busy: tuple[str, ...] = ()
+
+
+def _browsers(local: Path, roaming: Path) -> tuple[Place, ...]:
+    """Кэш браузеров: только картинки и файлы сайтов. Пароли, история и вкладки лежат отдельно."""
+    out = []
+    for folder in ("Google/Chrome", "Microsoft/Edge", "BraveSoftware/Brave-Browser", "Yandex/YandexBrowser", "Vivaldi"):
+        data = local / folder / "User Data"
+        for profile in (data / "Default", *sorted(data.glob("Profile *"))):
+            out += [Place(profile / name) for name in ("Cache", "Code Cache", "GPUCache")]
+    for opera in ("Opera Software/Opera Stable", "Opera Software/Opera GX Stable"):
+        out += [Place(base / opera / name) for base in (local, roaming) for name in ("Cache", "Code Cache", "GPUCache")]
+    out += [Place(profile / "cache2") for profile in sorted((local / "Mozilla/Firefox/Profiles").glob("*"))]
+    return tuple(out)
+
+
+BROWSERS = ("chrome.exe", "msedge.exe", "brave.exe", "browser.exe", "vivaldi.exe", "opera.exe", "firefox.exe")
+CHATS = ("discord.exe", "discordptb.exe", "discordcanary.exe", "ms-teams.exe", "slack.exe")
 
 
 def items() -> tuple[Item, ...]:
@@ -49,6 +69,8 @@ def items() -> tuple[Item, ...]:
     windows = _env("SystemRoot", r"C:\Windows")
     data = _env("PROGRAMDATA", r"C:\ProgramData")
     temp = _env("TEMP", str(local / "Temp"))
+    roaming = _env("APPDATA", r"C:\Users\Default\AppData\Roaming")
+    steam = Path(games.steam_root() or r"C:\Program Files (x86)\Steam")
     return (
         Item("temp", "folder", (Place(temp, DAY), Place(local / "Temp", DAY), Place(windows / "Temp", DAY))),
         Item("updates", "cloud-download", (Place(windows / "SoftwareDistribution" / "Download", 3 * DAY),)),
@@ -61,6 +83,16 @@ def items() -> tuple[Item, ...]:
             Place(windows / "Logs" / "WindowsUpdate", 7 * DAY))),
         Item("thumbs", "image", (
             Place(local / "Microsoft" / "Windows" / "Explorer", 0, "thumbcache_*.db", deep=False),)),
+        Item("browsers", "globe", _browsers(local, roaming), checked=False, busy=BROWSERS),
+        Item("chats", "messages-square", checked=False, busy=CHATS, places=tuple(
+            Place(roaming / name / cache) for name in ("discord", "discordptb", "discordcanary", "Slack")
+            for cache in ("Cache", "Code Cache", "GPUCache"))),
+        Item("launchers", "gamepad-2", checked=False, busy=("steam.exe", "epicgameslauncher.exe"), places=(
+            Place(local / "Steam" / "htmlcache"), Place(steam / "logs", 3 * DAY), Place(steam / "dumps"),
+            *(Place(folder) for folder in sorted((local / "EpicGamesLauncher" / "Saved").glob("webcache*"))))),
+        Item("drivers", "gpu", (
+            Place(data / "NVIDIA Corporation" / "Downloader", DAY), Place(data / "NVIDIA Corporation" / "NetService", DAY),
+            Place(Path(windows.anchor) / "NVIDIA" / "DisplayDriver", DAY), Place(Path(windows.anchor) / "AMD", DAY))),
         # без этого кэша игры дёргаются, пока не соберут его заново: удаляем, только если попросили
         Item("shaders", "layers", checked=False, places=(
             Place(local / "D3DSCache"), Place(local / "NVIDIA" / "DXCache"), Place(local / "NVIDIA" / "GLCache"),
@@ -124,6 +156,14 @@ def _unique(places: tuple[Place, ...]) -> list[Place]:
     return out
 
 
+def in_use(item: Item, running: set[str] | None = None) -> bool:
+    """Программа открыта: её кэш занят, и удалять его сейчас нельзя."""
+    if not item.busy:
+        return False
+    running = {name for name, _parent in winapi.processes().values()} if running is None else running
+    return not running.isdisjoint(item.busy)
+
+
 def scan(item: Item, stop: Callable[[], bool] = lambda: False) -> tuple[int, int]:
     """(сколько байт можно освободить, сколько файлов)."""
     if item.key == "recycle":
@@ -176,6 +216,8 @@ def clean(item: Item) -> tuple[int, int, int]:
             return 0, 0, count
         return size, count, 0
     freed = done = busy = 0
+    if in_use(item):
+        return 0, 0, 0
     now = time.time()
     for place in _unique(item.places):
         for path, size in walk(place, now):

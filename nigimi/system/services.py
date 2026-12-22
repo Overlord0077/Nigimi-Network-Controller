@@ -92,6 +92,18 @@ def stop(name: str, seconds: float = 12) -> bool:
         return service.wait(STOPPED, seconds)
 
 
+def nudge(name: str) -> bool:
+    """Просит работающую службу остановиться и не ждёт ответа. True, если просьба отправлена."""
+    try:
+        with _Service(name, QUERY | STOP) as service:
+            if service.state() not in (RUNNING, START_PENDING):
+                return False
+            service.stop()
+            return True
+    except OSError:
+        return False
+
+
 def start(name: str, seconds: float = 12) -> bool:
     with _Service(name, QUERY | START) as service:
         if service.state() == RUNNING:

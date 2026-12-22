@@ -202,6 +202,9 @@ def _hags_fits() -> bool:
 
 CDM = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
 ADVANCED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+DELIVERY = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization"
+BITS = r"SOFTWARE\Policies\Microsoft\Windows\BITS"
+CALM = 4000  # килобит в секунду: полмегабайта, обновления браузера дойдут, а игра не заметит
 
 TWEAKS: tuple[Tweak, ...] = (
     Tweak("game_mode", "games", "gamepad-2", (
@@ -230,7 +233,17 @@ TWEAKS: tuple[Tweak, ...] = (
         Value("HKCU", r"Control Panel\Accessibility\ToggleKeys", "Flags", "58", "62", SZ),
     ), recommended=True, after=_sticky),
     Tweak("delivery", "background", "cloud-download", (
-        Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0),
+        Value("HKLM", DELIVERY, "DODownloadMode", 0),
+    ), recommended=True),
+    Tweak("calm_updates", "background", "gauge", (
+        Value("HKLM", DELIVERY, "DOPercentageMaxBackgroundBandwidth", 20),
+        # у фоновой передачи есть расписание, поэтому предел стоит и в эти часы, и во все остальные
+        Value("HKLM", BITS, "EnableBITSMaxBandwidth", 1),
+        Value("HKLM", BITS, "MaxTransferRateOnSchedule", CALM),
+        Value("HKLM", BITS, "MaxBandwidthValidFrom", 8),
+        Value("HKLM", BITS, "MaxBandwidthValidTo", 17),
+        Value("HKLM", BITS, "UseSystemMaximum", 0),
+        Value("HKLM", BITS, "MaxTransferRateOffSchedule", CALM),
     ), recommended=True),
     Tweak("store_apps", "background", "layers", (
         Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", 2),

@@ -46,6 +46,9 @@ class Game:
     folder: str  # папка игры в нижнем регистре, пустая у добавленных по одному exe
     source: str  # steam, epic, gog, riot, custom, known
     exe: str = ""  # полный путь в нижнем регистре, если известен
+    size: int = 0  # сколько занимает, по словам магазина. 0: неизвестно
+    number: str = ""  # номер в Steam
+    art: str = ""  # картинка из кэша Steam: за значком не надо лезть в папку игры
 
 
 def _vdf(text: str) -> list[tuple[str, str]]:
@@ -59,6 +62,18 @@ def steam_root() -> str:
         if value and value[0]:
             return os.path.normpath(value[0])
     return ""
+
+
+def steam_art(root: str, number: str) -> str:
+    """Значок игры, который Steam уже скачал для своей библиотеки."""
+    cache = Path(root, "appcache", "librarycache")
+    old = cache / f"{number}_icon.jpg"
+    if old.is_file():
+        return str(old)
+    try:  # в новых версиях у каждой игры своя папка, а значок назван длинным хешем
+        return next((str(p) for p in (cache / number).glob("*.jpg") if re.fullmatch(r"[0-9a-f]{40}", p.stem)), "")
+    except OSError:
+        return ""
 
 
 def steam(root: str) -> list[Game]:
@@ -82,7 +97,9 @@ def steam(root: str) -> list[Game]:
             if not name or not place or number in STEAM_TOOLS or any(t in name.lower() for t in STEAM_TOOL_WORDS):
                 continue
             full = str(apps / "common" / place)
-            found[full.lower()] = Game(name, full.lower(), "steam")
+            size = info.get("SizeOnDisk", "")
+            found[full.lower()] = Game(name, full.lower(), "steam", size=int(size) if size.isdigit() else 0,
+                                       number=number, art=steam_art(root, number))
     return list(found.values())
 
 
@@ -97,7 +114,9 @@ def epic(folder: Path) -> list[Game]:
         if not name or not place or "games" not in [c.lower() for c in info.get("AppCategories", ["games"])]:
             continue
         place = os.path.normpath(place)
-        out.append(Game(name, place.lower(), "epic", os.path.normpath(os.path.join(place, exe)).lower() if exe else ""))
+        size = info.get("InstallSize", 0)
+        out.append(Game(name, place.lower(), "epic", os.path.normpath(os.path.join(place, exe)).lower() if exe else "",
+                        size=size if isinstance(size, int) else 0))
     return out
 
 
@@ -123,6 +142,24 @@ def library() -> list[Game]:
         except OSError:
             LOG.exception("Библиотека %s не прочиталась", title)
     return sorted(found, key=lambda g: g.name.lower())
+
+
+# эти запускают игры, но живут отдельно от них
+LAUNCHERS = {"steam.exe", "explorer.exe", "epicgameslauncher.exe", "galaxyclient.exe", "riotclientservices.exe",
+             "battle.net.exe", "eadesktop.exe", "svchost.exe", "cmd.exe", "nigimi.exe"}
+
+
+def rooms(found: tuple[int, str, str] | None, games: list[Game]) -> list[str]:
+    """Папки запущенной игры: её собственная и та, откуда её подняли, если это загрузчик вроде RAGE MP."""
+    if not found:
+        return []
+    low = found[1].lower()
+    out = [next((g.folder for g in games if g.folder and low.startswith(g.folder + "\\")), "") or low.rpartition("\\")[0]]
+    parent = winapi.processes().get(found[0], ("", 0))[1]
+    folder, _, name = winapi.process_path(parent).lower().rpartition("\\") if parent else ("", "", "")
+    if folder and name not in LAUNCHERS:
+        out.append(folder)
+    return out
 
 
 class _RECT(ctypes.Structure):

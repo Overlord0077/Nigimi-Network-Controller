@@ -15,10 +15,13 @@ from typing import Any
 
 from ..core import log
 from ..core.i18n import explain, tr
-from . import power, procs, registry, services
+from . import memory, power, procs, registry, services
 
 LOG = log.get("gamemode")
+# оптимизация доставки, фоновая передача и сам центр обновления: их останавливаем
 UPDATE_SERVICES = ("DoSvc", "BITS", "wuauserv")
+# а интернет закрываем ещё и тем, кто умеет их разбудить
+FENCED_SERVICES = (*UPDATE_SERVICES, "UsoSvc", "InstallService", "WaaSMedicSvc")
 GAME_BAR = r"Software\Microsoft\GameBar"
 WAIT, OK, SKIP, FAIL = "wait", "ok", "skip", "fail"
 
@@ -26,7 +29,7 @@ WAIT, OK, SKIP, FAIL = "wait", "ok", "skip", "fail"
 class GameMode:
     """Шаги идут по порядку, откат в обратном. Все вызовы из рабочего потока, не из окна."""
 
-    STEPS = ("power", "windows", "eco", "updates", "net")
+    STEPS = ("power", "windows", "eco", "memory", "updates", "net")
 
     def __init__(self, config, journal, net_rules: Callable[[list[dict] | None], dict],
                  on_step: Callable[[str, str, str], None]) -> None:
@@ -38,6 +41,9 @@ class GameMode:
         self._entry = ""
         self._before: dict[str, Any] = {}
         self._calmed: dict[int, tuple[str, int]] = {}
+        self._lean: dict[int, tuple[str, int]] = {}
+        self._fence = None
+        self.woken = 0  # сколько раз Windows пыталась запустить обновления посреди игры
         self.active = False
         self.since = 0.0
 
@@ -50,9 +56,9 @@ class GameMode:
             self.recover()
             # в прошлый раз вернулось не всё: исходное состояние лежит в той записи, его не затираем
             stuck = self._journal.active("session", "game")
-            self._before = {**(stuck["before"] if stuck else {}), "calmed": []}
+            self._before = {**(stuck["before"] if stuck else {}), "calmed": [], "lean": []}
             self._entry = self._journal.open("session", "game", self._before)
-            self.active, self.since = True, time.time()
+            self.active, self.since, self.woken = True, time.time(), 0
             for step in self.STEPS:
                 self._run(step)
 
@@ -128,12 +134,64 @@ class GameMode:
                 self._journal.amend(self._entry, before=self._before)
             return done
 
+    def _on_memory(self) -> tuple[str, str]:
+        self.lean_new()
+        if not self._lean:
+            return SKIP, tr("step_eco_none")
+        return OK, tr("step_memory_ok", n=len({exe for exe, _ in self._lean.values()}))
+
+    def lean_new(self) -> int:
+        """Фоновым программам Windows урезает память первыми, а у игры не забирает до последнего."""
+        with self._lock:
+            if not self.active or not self._config["game_memory"]:
+                return 0
+            done = 0
+            for row in self.background():
+                for pid in row["pids"] if row["eco"] else ():
+                    before = 0 if pid in self._lean else memory.importance(pid)
+                    if before > memory.VERY_LOW and memory.set_importance(pid, memory.VERY_LOW):
+                        self._lean[pid] = (row["exe"], before)
+                        memory.let_go(pid)
+                        done += 1
+            if done:
+                self._before["lean"] = [[pid, exe, before] for pid, (exe, before) in self._lean.items()]
+                self._journal.amend(self._entry, before=self._before)
+            return done
+
+    def keep(self) -> None:
+        """Раз в несколько секунд во время игры: новые фоновые программы и проснувшиеся обновления."""
+        self.calm_new()
+        self.lean_new()
+        with self._lock:
+            if self.active and self._config["game_updates"] and self._fence is not None:
+                self.woken += sum(services.nudge(name) for name in UPDATE_SERVICES)
+
+    def _close_road(self) -> bool:
+        """Интернет службам обновления закрывает фильтр Windows. Упадёт программа, исчезнет и он."""
+        from ..net import wfp
+
+        self._fence = wfp.Muter()
+        try:
+            for name in FENCED_SERVICES:
+                self._fence.add_service(name)
+            return True
+        except OSError as exc:
+            LOG.warning("Службы обновления остались с интернетом: %s", exc)
+            self._open_road()
+            return False
+
+    def _open_road(self) -> None:
+        if self._fence is not None:
+            self._fence.close()
+            self._fence = None
+
     def _on_updates(self) -> tuple[str, str]:
+        fenced = self._close_road()
         names = [name for name in UPDATE_SERVICES if services.running(name)]
         left = self._before.pop("services", [])
         self._remember(services=[name for name in UPDATE_SERVICES if name in names or name in left])
         if not names:
-            return SKIP, tr("step_updates_none")
+            return (OK, tr("step_updates_fenced")) if fenced else (SKIP, tr("step_updates_none"))
         stopped, stuck = [], []
         for name in names:
             try:
@@ -141,6 +199,8 @@ class GameMode:
             except OSError as exc:
                 LOG.warning("Служба %s: %s", name, exc)
                 stuck.append(name)
+        if fenced:  # даже если служба не послушалась, качать ей больше нечем
+            return OK, tr("step_updates_fenced")
         if not stopped:
             return FAIL, tr("step_updates_fail")
         return OK, tr("step_updates_ok", n=len(stopped)) if not stuck else tr("step_updates_part", n=len(stopped), all=len(names))
@@ -171,15 +231,15 @@ class GameMode:
             if not self.active:
                 return []
             self.active = False
-            problems = self._revert(self._before, self._calmed)
-            self._calmed = {}
+            problems = self._revert(self._before, self._calmed, self._lean)
+            self._calmed, self._lean = {}, {}
             if not problems:
                 self._journal.close(self._entry)
             for step in self.STEPS:
                 self._on_step(step, "", "")
             return problems
 
-    def _revert(self, before: dict, calmed: dict[int, tuple[str, int]]) -> list[str]:
+    def _revert(self, before: dict, calmed: dict[int, tuple[str, int]], lean: dict[int, tuple[str, int]]) -> list[str]:
         problems = []
 
         def attempt(title: str, job: Callable[[], Any]) -> None:
@@ -198,6 +258,7 @@ class GameMode:
             if "boosted" not in before or power.snapshot() == before["boosted"]:
                 power.restore(before["power"])
 
+        attempt(tr("step_updates"), self._open_road)
         attempt(tr("step_net"), lambda: self._net_rules(None))
         for name in before.get("services", []):
             attempt(name, lambda name=name: services.start(name))
@@ -205,6 +266,9 @@ class GameMode:
         for pid, (exe, was) in calmed.items():
             if pid in alive.get(exe, []):
                 procs.wake(pid, was)
+        for pid, (exe, was) in lean.items():
+            if pid in alive.get(exe, []):
+                memory.set_importance(pid, was)
         if "game_bar" in before:
             attempt(tr("step_windows"), windows)
         if before.get("power"):
@@ -230,7 +294,7 @@ class GameMode:
             if not entry or self.active:
                 return False
             before = entry["before"] or {}
-            calmed = {int(pid): (exe, was) for pid, exe, was in before.get("calmed", [])}
-            if not self._revert(before, calmed):
+            calmed, lean = ({int(pid): (exe, was) for pid, exe, was in before.get(name, [])} for name in ("calmed", "lean"))
+            if not self._revert(before, calmed, lean):
                 self._journal.close(entry["id"])
             return True
