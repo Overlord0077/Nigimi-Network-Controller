@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from nigimi.core import paths
 from nigimi.net import divert, etw, wfp
 from nigimi.net.client import EngineClient
 from nigimi.system import winapi
@@ -55,6 +56,9 @@ def client():
     engine.events = events
     yield engine
     engine.close()
+    journal = paths.user_dir() / "logs" / "engine.log"
+    text = journal.read_text(encoding="utf-8") if journal.exists() else ""
+    assert " ERROR " not in text and " CRITICAL " not in text, text
 
 
 def fetch(exe, url, seconds, *extra):
