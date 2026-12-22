@@ -73,6 +73,8 @@ class NetTrace:
         # имя процесса узнаём сразу: короткоживущая программа может закрыться раньше, чем мы посчитаем
         self._on_pid = on_pid or (lambda pid: None)
         self._acc: tuple[dict[int, int], dict[int, int]] = ({}, {})
+        self.seen = 0
+        self._failed = False
         self._session = ctypes.c_uint64()
         self._trace = ctypes.c_uint64()
         self._thread: threading.Thread | None = None
@@ -83,6 +85,15 @@ class NetTrace:
         return self._thread is not None and self._thread.is_alive()
 
     def _on_event(self, record: int) -> None:
+        self.seen += 1
+        try:
+            self._count(record)
+        except Exception:  # noqa: BLE001
+            if not self._failed:
+                self._failed = True
+                LOG.exception("Событие не разобралось")
+
+    def _count(self, record: int) -> None:
         raw = ctypes.string_at(record, 112)
         kind = EVENTS.get(raw[40] | raw[41] << 8)
         if kind is None:

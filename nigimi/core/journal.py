@@ -81,6 +81,15 @@ class Journal:
         self._changed()
         return ident
 
+    def amend(self, ident: str, **fields: Any) -> None:
+        """Дополняет открытую запись."""
+        with self._lock:
+            for entry in self._entries:
+                if entry["id"] == ident:
+                    entry.update(fields)
+                    self._save()
+                    return
+
     def close(self, ident: str, state: str = "reverted") -> None:
         with self._lock:
             for entry in self._entries:
