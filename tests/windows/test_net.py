@@ -1,0 +1,195 @@
+"""Глушилка и лимит на настоящей Windows: качаем файл отдельной программой и мерим скорость."""
+
+import ctypes
+import os
+import shutil
+import subprocess
+import threading
+import time
+
+import pytest
+
+from nigimi.net import divert, etw, wfp
+from nigimi.net.client import EngineClient
+from nigimi.system import winapi
+
+BIG = "https://github.com/astral-sh/ruff/releases/download/0.6.9/ruff-x86_64-pc-windows-msvc.zip"
+DOWN = "https://speed.cloudflare.com/__down?bytes=400000000"
+UP = "https://speed.cloudflare.com/__up"
+SMALL = "https://www.gstatic.com/generate_204"
+KB = 1024
+
+
+@pytest.fixture(scope="module")
+def curls(tmp_path_factory):
+    """Две копии curl под разными именами: одну ограничиваем, вторая остаётся свободной."""
+    folder = tmp_path_factory.mktemp("Мои программы")  # путь с кириллицей и пробелом
+    out = []
+    for name in ("limited.exe", "free.exe"):
+        target = folder / name
+        shutil.copy(winapi.system_exe("curl.exe"), target)
+        out.append(str(target))
+    return out
+
+
+@pytest.fixture()
+def client():
+    events = []
+    engine = EngineClient(events.append)
+    engine.events = events
+    yield engine
+    engine.close()
+
+
+def fetch(exe, url, seconds, *extra):
+    """Средняя скорость загрузки, байт в секунду, и код выхода curl."""
+    done = subprocess.run(
+        [exe, "-s", "-L", "-o", "NUL", "--max-time", str(seconds), "-w", "%{size_download} %{size_upload} %{time_total}",
+         *extra, url], capture_output=True, text=True)
+    down, up, spent = (float(x) for x in done.stdout.split())
+    return down / max(spent, 0.001), up / max(spent, 0.001), done.returncode
+
+
+def reachable(exe):
+    return fetch(exe, SMALL, 6)[2] == 0
+
+
+def test_struct_sizes():
+    assert ctypes.sizeof(winapi.GUID) == 16
+    assert ctypes.sizeof(wfp.SESSION) == 72
+    assert ctypes.sizeof(wfp.SUBLAYER) == 72
+    assert ctypes.sizeof(wfp.FILTER) == 200
+    assert ctypes.sizeof(divert.ADDRESS) == 80
+    assert ctypes.sizeof(etw.WNODE) == 48
+    assert etw.PROPERTIES.LoggerName.offset == 120
+    assert ctypes.sizeof(etw.LOGFILE) == 448
+
+
+def test_helper_answers(client):
+    data = client.hello()
+    assert data["admin"] is True
+    assert data["pid"] != os.getpid()
+
+
+def test_mute_and_release(client, curls):
+    limited, free = curls
+    assert reachable(limited)
+    result = client.apply([{"path": limited, "mute": True}])
+    assert result["errors"] == {}
+    assert result["driver"] is False  # глушилке драйвер не нужен
+    assert not reachable(limited)
+    assert reachable(free)
+    client.apply([])
+    assert reachable(limited)
+
+
+def test_mute_cuts_running_download(client, curls):
+    limited, _ = curls
+    box = {}
+    thread = threading.Thread(target=lambda: box.update(r=fetch(limited, DOWN, 20, "--limit-rate", "1M")))
+    thread.start()
+    time.sleep(3)
+    started = time.monotonic()
+    client.apply([{"path": limited, "mute": True}])
+    thread.join(20)
+    assert time.monotonic() - started < 8, "загрузка продолжилась после глушилки"
+    assert box["r"][2] != 0
+
+
+def test_mute_vanishes_when_helper_dies(client, curls):
+    limited, _ = curls
+    client.apply([{"path": limited, "mute": True}])
+    assert not reachable(limited)
+    subprocess.run(["taskkill", "/F", "/PID", str(client.pid)], check=True, capture_output=True)
+    time.sleep(1)
+    assert reachable(limited)
+    assert {"ev": "lost"} in client.events
+    client.restore()
+    assert not reachable(limited)
+
+
+@pytest.mark.parametrize("rate", [300 * KB, 2048 * KB])
+def test_download_limit(client, curls, report, rate):
+    limited, free = curls
+    base = fetch(limited, DOWN, 6)[0]
+    result = client.apply([{"path": limited, "down": rate}])
+    assert result["errors"] == {} and result["driver"] is True
+    got = fetch(limited, DOWN, 14)[0]
+    other = fetch(free, DOWN, 5)[0]
+    report(f"загрузка: без лимита {base / KB:.0f} КБ/с, лимит {rate / KB:.0f} КБ/с, вышло {got / KB:.0f} КБ/с, "
+           f"соседняя программа {other / KB:.0f} КБ/с")
+    assert base > rate * 2, "канал слишком медленный, проверка ничего не покажет"
+    assert rate * 0.6 < got < rate * 1.15
+    assert other > rate * 2
+    client.apply([])
+    assert fetch(limited, DOWN, 5)[0] > rate * 2
+
+
+def test_limit_applies_to_running_download(client, curls, report):
+    limited, _ = curls
+    rate = 500 * KB
+    client.watch(True)
+    thread = threading.Thread(target=fetch, args=(limited, DOWN, 22))
+    thread.start()
+    time.sleep(5)
+    client.apply([{"path": limited, "down": rate}])
+    time.sleep(6)
+    client.events.clear()
+    time.sleep(6)
+    speeds = [app["down"] for event in client.events if event.get("ev") == "rates"
+              for app in event["apps"] if app["path"].lower() == limited.lower()]
+    thread.join()
+    mean = sum(speeds) / len(speeds)
+    report(f"лимит на ходу: {rate / KB:.0f} КБ/с, счётчик Windows показал {mean / KB:.0f} КБ/с")
+    assert rate * 0.6 < mean < rate * 1.2
+
+
+def test_upload_limit(client, curls, report, tmp_path):
+    limited, _ = curls
+    rate = 400 * KB
+    blob = tmp_path / "blob.bin"
+    blob.write_bytes(os.urandom(1 << 20) * 60)
+    args = ("-X", "POST", "-H", "Content-Type: application/octet-stream", "--data-binary", f"@{blob}")
+    base = fetch(limited, UP, 6, *args)[1]
+    client.apply([{"path": limited, "up": rate}])
+    got = fetch(limited, UP, 14, *args)[1]
+    report(f"отдача: без лимита {base / KB:.0f} КБ/с, лимит {rate / KB:.0f} КБ/с, вышло {got / KB:.0f} КБ/с")
+    assert base > rate * 2
+    assert rate * 0.5 < got < rate * 1.35
+
+
+def test_many_connections_share_one_limit(client, curls, report):
+    limited, _ = curls
+    rate = 1024 * KB
+    client.apply([{"path": limited, "down": rate}])
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(fetch(limited, DOWN, 14)[0])) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    report(f"6 загрузок сразу: лимит {rate / KB:.0f} КБ/с, вместе вышло {sum(results) / KB:.0f} КБ/с")
+    assert rate * 0.5 < sum(results) < rate * 1.2
+
+
+def test_driver_leaves_with_limit(client, curls):
+    client.apply([{"path": curls[0], "down": 100 * KB}])
+    assert divert.driver_running()
+    client.apply([])
+    time.sleep(1)
+    assert not divert.driver_running()
+
+
+def test_speed_counter(client, curls, report):
+    limited, _ = curls
+    client.watch(True)
+    time.sleep(1.5)
+    got = fetch(limited, BIG, 30)[0]
+    time.sleep(2)
+    seen = sum(app["down"] for event in client.events if event.get("ev") == "rates"
+               for app in event["apps"] if app["path"].lower() == limited.lower())
+    size = 0
+    done = subprocess.run([curls[1], "-s", "-L", "-o", "NUL", "-w", "%{size_download}", BIG], capture_output=True, text=True)
+    size = float(done.stdout)
+    report(f"счётчик скорости: файл {size / 1e6:.1f} МБ, насчитано {seen / 1e6:.1f} МБ, скорость {got / 1e6:.1f} МБ/с")
+    assert size * 0.9 < seen < size * 1.25

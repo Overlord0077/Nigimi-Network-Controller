@@ -1,0 +1,65 @@
+#version 440
+// Фон окна: тёмное небо с медленным сиянием и искрами, которые всплывают вверх.
+layout(location = 0) in vec2 qt_TexCoord0;
+layout(location = 0) out vec4 fragColor;
+layout(std140, binding = 0) uniform buf {
+    mat4 qt_Matrix;
+    float qt_Opacity;
+    float time;
+    vec2 size;
+    float power;
+    vec2 focus;
+    vec4 colorA;
+    vec4 colorB;
+    vec4 base;
+};
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+               mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.02 + 7.3; a *= 0.5; }
+    return v;
+}
+
+float sparks(vec2 uv, float cell, float speed, float t) {
+    uv.y += t * speed;
+    vec2 id = floor(uv / cell);
+    vec2 f = fract(uv / cell) - 0.5;
+    float h = hash(id);
+    if (h < 0.72) return 0.0;
+    vec2 o = vec2(hash(id + 3.1), hash(id + 9.7)) * 0.7 - 0.35;
+    o.x += sin(t * 0.6 + h * 40.0) * 0.08;
+    float d = length(f - o) * cell;
+    float tw = 0.5 + 0.5 * sin(t * (0.8 + h * 1.6) + h * 60.0);
+    return (exp(-d / 1.1) + exp(-d / 5.0) * 0.18) * tw;
+}
+
+void main() {
+    vec2 uv = qt_TexCoord0 * size;
+    vec2 q = (uv - focus) / size.y;
+    float t = time * 0.035;
+
+    vec3 c = base.rgb;
+    float n1 = fbm(vec2(q.x * 1.6 + t, q.y * 2.2 - t * 0.6));
+    float n2 = fbm(vec2(q.x * 1.1 - t * 0.7 + 4.0, q.y * 1.7 + t * 0.5 + n1 * 0.9));
+    float veil = smoothstep(0.42, 0.95, n2 + 0.18 * n1);
+    float dist = length(q * vec2(0.75, 1.0));
+    c += colorB.rgb * veil * (0.070 + 0.050 * power) * smoothstep(1.35, 0.1, dist);
+    c += colorA.rgb * smoothstep(0.50, 1.0, n1) * (0.040 + 0.045 * power) * smoothstep(1.2, 0.0, dist);
+    c += colorA.rgb * exp(-dist * 3.4) * (0.060 + 0.085 * power);
+
+    float s = sparks(uv, 74.0, 7.0, time) + sparks(uv + 311.0, 121.0, 12.0, time) * 0.9;
+    c += mix(colorA.rgb, vec3(1.0), 0.35) * s * (0.16 + 0.34 * power);
+
+    vec2 v = qt_TexCoord0 - 0.5;
+    c *= 1.0 - dot(v, v) * 0.55;
+    // дизеринг, чтобы на тёмном не было ступенек
+    c += (hash(uv + fract(time)) - 0.5) / 255.0;
+    fragColor = vec4(c, 1.0) * qt_Opacity;
+}

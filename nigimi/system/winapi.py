@@ -1,0 +1,119 @@
+"""Тонкая обёртка над Windows API: только то, что нужно программе."""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import sys
+import uuid
+from ctypes import wintypes as w
+
+WINDOWS = sys.platform == "win32"
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("d1", ctypes.c_uint32), ("d2", ctypes.c_uint16), ("d3", ctypes.c_uint16), ("d4", ctypes.c_ubyte * 8)]
+
+    @classmethod
+    def of(cls, text: str) -> "GUID":
+        return cls.from_buffer_copy(uuid.UUID(text).bytes_le)
+
+    def __str__(self) -> str:
+        return str(uuid.UUID(bytes_le=bytes(self)))
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", w.DWORD), ("cntUsage", w.DWORD), ("th32ProcessID", w.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", w.DWORD), ("cntThreads", w.DWORD),
+        ("th32ParentProcessID", w.DWORD), ("pcPriClassBase", w.LONG), ("dwFlags", w.DWORD),
+        ("szExeFile", w.WCHAR * 260),
+    ]
+
+
+if WINDOWS:
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    iphlpapi = ctypes.WinDLL("iphlpapi", use_last_error=True)
+
+    kernel32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel32.OpenProcess.restype = w.HANDLE
+    kernel32.CloseHandle.argtypes = [w.HANDLE]
+    kernel32.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+    kernel32.CreateToolhelp32Snapshot.argtypes = [w.DWORD, w.DWORD]
+    kernel32.CreateToolhelp32Snapshot.restype = w.HANDLE
+    kernel32.Process32FirstW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.Process32NextW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    kernel32.GetCurrentProcess.restype = w.HANDLE
+
+INVALID_HANDLE = ctypes.c_void_p(-1).value
+PROCESS_QUERY_LIMITED = 0x1000
+
+
+class WinError(OSError):
+    """Ошибка Windows с понятным текстом."""
+
+    def __init__(self, where: str, code: int):
+        text = ctypes.FormatError(code).strip() if WINDOWS else ""
+        super().__init__(code, f"{where}: {text} (код {code})")
+        self.where = where
+        self.code = code
+
+
+def is_admin() -> bool:
+    if not WINDOWS:
+        return False
+    try:
+        return bool(shell32.IsUserAnAdmin())
+    except OSError:
+        return False
+
+
+def processes() -> dict[int, tuple[str, int]]:
+    """Снимок процессов: PID -> (имя exe в нижнем регистре, PID родителя). Занимает пару миллисекунд."""
+    out: dict[int, tuple[str, int]] = {}
+    if not WINDOWS:
+        return out
+    snap = kernel32.CreateToolhelp32Snapshot(0x2, 0)
+    if snap in (None, INVALID_HANDLE):
+        raise WinError("CreateToolhelp32Snapshot", ctypes.get_last_error())
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            out[entry.th32ProcessID] = (entry.szExeFile.lower(), entry.th32ParentProcessID)
+            ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snap)
+    return out
+
+
+def process_path(pid: int) -> str:
+    """Полный путь к exe процесса или пустая строка, если Windows его не отдаёт."""
+    if not WINDOWS or pid <= 4:
+        return ""
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED, False, pid)
+    if not handle:
+        return ""
+    try:
+        size = w.DWORD(32768)
+        buf = ctypes.create_unicode_buffer(size.value)
+        if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return buf.value
+        return ""
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def system_exe(name: str) -> str:
+    """Полный путь к системной утилите: программа с правами администратора не должна искать её в PATH."""
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    return os.path.join(root, "System32", name)
+
+
+def powershell_exe() -> str:
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")

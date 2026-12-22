@@ -1,0 +1,179 @@
+"""Глушилка: закрывает программе сеть встроенным фильтром Windows, без своего драйвера.
+
+Правила живут в «динамическом сеансе». Как только программа закрылась, пусть даже
+аварийно, Windows сама их стирает. Поэтому приложение не останется без интернета навсегда,
+как это было в версии 2.0.
+"""
+
+from __future__ import annotations
+
+import ctypes
+from ctypes import wintypes as w
+
+from ..system import winapi
+from ..system.winapi import GUID, WinError
+
+
+class DISPLAY(ctypes.Structure):
+    _fields_ = [("name", w.LPCWSTR), ("description", w.LPCWSTR)]
+
+
+class BLOB(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint32), ("data", ctypes.c_void_p)]
+
+
+class SESSION(ctypes.Structure):
+    _fields_ = [
+        ("sessionKey", GUID), ("displayData", DISPLAY), ("flags", ctypes.c_uint32),
+        ("txnWaitTimeoutInMSec", ctypes.c_uint32), ("processId", ctypes.c_uint32), ("sid", ctypes.c_void_p),
+        ("username", w.LPCWSTR), ("kernelMode", ctypes.c_int32),
+    ]
+
+
+class SUBLAYER(ctypes.Structure):
+    _fields_ = [
+        ("subLayerKey", GUID), ("displayData", DISPLAY), ("flags", ctypes.c_uint32),
+        ("providerKey", ctypes.c_void_p), ("providerData", BLOB), ("weight", ctypes.c_uint16),
+    ]
+
+
+class _VALUE(ctypes.Union):
+    _fields_ = [("uint8", ctypes.c_uint8), ("uint16", ctypes.c_uint16), ("uint32", ctypes.c_uint32),
+                ("ptr", ctypes.c_void_p)]
+
+
+class VALUE(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_uint32), ("v", _VALUE)]
+
+
+class CONDITION(ctypes.Structure):
+    _fields_ = [("fieldKey", GUID), ("matchType", ctypes.c_uint32), ("value", VALUE)]
+
+
+class ACTION(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_uint32), ("filterType", GUID)]
+
+
+class _CONTEXT(ctypes.Union):
+    _fields_ = [("raw", ctypes.c_uint64), ("key", GUID)]
+
+
+class FILTER(ctypes.Structure):
+    _fields_ = [
+        ("filterKey", GUID), ("displayData", DISPLAY), ("flags", ctypes.c_uint32),
+        ("providerKey", ctypes.c_void_p), ("providerData", BLOB), ("layerKey", GUID), ("subLayerKey", GUID),
+        ("weight", VALUE), ("numFilterConditions", ctypes.c_uint32),
+        ("filterCondition", ctypes.POINTER(CONDITION)), ("action", ACTION), ("context", _CONTEXT),
+        ("reserved", ctypes.c_void_p), ("filterId", ctypes.c_uint64), ("effectiveWeight", VALUE),
+    ]
+
+
+LAYERS = (
+    "c38d57d1-05a7-4c33-904f-7fbceee60e82",  # исходящие соединения IPv4
+    "4a72393b-319f-44bc-84c3-ba54dcb3b6b4",  # исходящие соединения IPv6
+    "e1cd9fe7-f4b5-4273-96c0-592e487b8650",  # входящие соединения IPv4
+    "a3b42c97-9f04-4672-b87e-cee9c483257f",  # входящие соединения IPv6
+)
+CONDITION_APP = "d78e1e87-8644-4ea5-9437-d809ecefc971"
+SUBLAYER_KEY = "6e696769-6d69-4e47-9d01-6d7574650001"
+SESSION_DYNAMIC = 0x1
+ACTION_BLOCK = 0x1001
+TYPE_UINT8, TYPE_BLOB = 1, 12
+
+
+class Muter:
+    """Держит сеанс фильтрации и правила по путям программ."""
+
+    def __init__(self) -> None:
+        self._api = ctypes.WinDLL("fwpuclnt")
+        for name in ("FwpmEngineOpen0", "FwpmEngineClose0", "FwpmSubLayerAdd0", "FwpmFilterAdd0",
+                     "FwpmFilterDeleteById0", "FwpmGetAppIdFromFileName0"):
+            getattr(self._api, name).restype = w.DWORD
+        self._api.FwpmFilterDeleteById0.argtypes = [w.HANDLE, ctypes.c_uint64]
+        self._api.FwpmEngineClose0.argtypes = [w.HANDLE]
+        self._engine = w.HANDLE()
+        self._rules: dict[str, list[int]] = {}
+
+    @property
+    def paths(self) -> list[str]:
+        return list(self._rules)
+
+    def _open(self) -> None:
+        if self._engine:
+            return
+        session = SESSION()
+        session.displayData = DISPLAY("Nigimi", "Временные правила Nigimi")
+        session.flags = SESSION_DYNAMIC
+        engine = w.HANDLE()
+        code = self._api.FwpmEngineOpen0(None, 10, None, ctypes.byref(session), ctypes.byref(engine))
+        if code:
+            raise WinError("Фильтр Windows не открылся", code)
+        layer = SUBLAYER()
+        layer.subLayerKey = GUID.of(SUBLAYER_KEY)
+        layer.displayData = DISPLAY("Nigimi", "Глушилка")
+        layer.weight = 0xFFFF
+        code = self._api.FwpmSubLayerAdd0(engine, ctypes.byref(layer), None)
+        if code and code != 0x80320009:  # уже существует
+            self._api.FwpmEngineClose0(engine)
+            raise WinError("Слой фильтра не создан", code)
+        self._engine = engine
+
+    def add(self, path: str) -> bool:
+        """Закрывает сеть программе. True, если правило новое."""
+        key = path.lower()
+        if key in self._rules:
+            return False
+        self._open()
+        blob = ctypes.POINTER(BLOB)()
+        code = self._api.FwpmGetAppIdFromFileName0(w.LPCWSTR(path), ctypes.byref(blob))
+        if code:
+            raise WinError(f"Не нашла файл {path}", code)
+        added: list[int] = []
+        try:
+            cond = CONDITION()
+            cond.fieldKey = GUID.of(CONDITION_APP)
+            cond.matchType = 0
+            cond.value.type = TYPE_BLOB
+            cond.value.v.ptr = ctypes.cast(blob, ctypes.c_void_p).value
+            for layer in LAYERS:
+                rule = FILTER()
+                rule.displayData = DISPLAY("Nigimi", "Программа заглушена")
+                rule.layerKey = GUID.of(layer)
+                rule.subLayerKey = GUID.of(SUBLAYER_KEY)
+                rule.weight.type = TYPE_UINT8
+                rule.weight.v.uint8 = 15
+                rule.numFilterConditions = 1
+                rule.filterCondition = ctypes.pointer(cond)
+                rule.action.type = ACTION_BLOCK
+                number = ctypes.c_uint64()
+                code = self._api.FwpmFilterAdd0(self._engine, ctypes.byref(rule), None, ctypes.byref(number))
+                if code:
+                    raise WinError("Правило не добавилось", code)
+                added.append(number.value)
+        except Exception:
+            for number in added:
+                self._api.FwpmFilterDeleteById0(self._engine, number)
+            raise
+        finally:
+            self._api.FwpmFreeMemory0(ctypes.byref(blob))
+        self._rules[key] = added
+        return True
+
+    def remove(self, path: str) -> bool:
+        numbers = self._rules.pop(path.lower(), None)
+        if numbers is None:
+            return False
+        for number in numbers:
+            self._api.FwpmFilterDeleteById0(self._engine, number)
+        return True
+
+    def close(self) -> None:
+        """Закрывает сеанс: Windows сама убирает все правила."""
+        if self._engine:
+            self._api.FwpmEngineClose0(self._engine)
+        self._engine = w.HANDLE()
+        self._rules.clear()
+
+
+def supported() -> bool:
+    return winapi.WINDOWS
