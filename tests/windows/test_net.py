@@ -4,14 +4,16 @@ import ctypes
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
 import pytest
 
 from nigimi.core import paths
-from nigimi.net import divert, etw, wfp
+from nigimi.net import divert, etw, peers, route, wfp
 from nigimi.net.client import EngineClient
+from nigimi.net.ping import Pinger
 from nigimi.system import winapi
 
 BIG = "https://github.com/astral-sh/ruff/releases/download/0.6.9/ruff-x86_64-pc-windows-msvc.zip"
@@ -225,3 +227,105 @@ def test_speed_counter(client, curls, report):
               for app in event["apps"] if app["path"].lower() == limited.lower()]
     report(f"счётчик скорости: файл {size / 1e6:.1f} МБ, насчитано {sum(speeds) / 1e6:.1f} МБ, по секундам {speeds}")
     assert size * 0.85 < sum(speeds) < size * 1.15
+
+
+# --- обновления Windows без интернета -------------------------------------------------------------------------
+
+@pytest.fixture()
+def probe(tmp_path):
+    """Служба на минуту: у её процесса такой же паспорт, как у служб обновления."""
+    name, out = "NigimiProbe", tmp_path / "ответ.txt"
+    script = tmp_path / "probe.cmd"
+
+    def ask() -> str:
+        """Код ответа сайта, 000: соединиться не вышло."""
+        out.unlink(missing_ok=True)
+        subprocess.run(["sc.exe", "start", name], capture_output=True)  # это не настоящая служба, поэтому ошибка 1053
+        for _ in range(80):
+            if out.exists() and (text := out.read_text().strip()):
+                return text
+            time.sleep(0.25)
+        return "нет ответа"
+
+    script.write_text(f'@start "" /b "{winapi.system_exe("curl.exe")}" -s -o NUL --max-time 8 -w "%%{{http_code}}" {SMALL} > "{out}"\r\n',
+                      encoding="mbcs")
+    subprocess.run(["sc.exe", "create", name, "binPath=", f'{winapi.system_exe("cmd.exe")} /c "{script}"', "start=", "demand"],
+                   check=True, capture_output=True)
+    subprocess.run(["sc.exe", "sidtype", name, "unrestricted"], check=True, capture_output=True)
+    yield name, ask
+    subprocess.run(["sc.exe", "delete", name], capture_output=True)
+
+
+def test_service_without_internet(probe, curls, report):
+    name, ask = probe
+    assert ask() == "204"
+    muter = wfp.Muter()
+    try:
+        assert muter.add_service(name)
+        during = ask()
+        report(f"служба под фильтром ответила {during}, остальные программы в сети: {reachable(curls[1])}")
+        assert during == "000" and reachable(curls[1])
+    finally:
+        muter.close()
+    assert ask() == "204"
+
+
+def _bits(folder, seconds=20):
+    """Настоящая фоновая передача Windows: состояние и сколько байт пришло."""
+    script = (f"$j = Start-BitsTransfer -Source '{BIG}' -Destination '{folder}' -Asynchronous -Priority Foreground;"
+              f"$end = (Get-Date).AddSeconds({seconds});"
+              "while ((Get-Date) -lt $end -and $j.JobState -in 'Queued','Connecting','Transferring') {"
+              " Start-Sleep -Milliseconds 300; $j = Get-BitsTransfer -JobId $j.JobId };"
+              "\"$($j.JobState) $($j.BytesTransferred)\"; Remove-BitsTransfer $j")
+    done = subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True, text=True)
+    return (done.stdout.strip() or done.stderr.strip()[-300:])
+
+
+def test_background_transfer_stops(tmp_path, report):
+    """BITS вживую. В журнал, без строгих требований: на сервере он капризничает и сам по себе."""
+    before = _bits(tmp_path)
+    muter = wfp.Muter()
+    try:
+        for name in ("BITS", "DoSvc", "wuauserv", "UsoSvc", "InstallService", "WaaSMedicSvc"):
+            assert muter.add_service(name), name
+        during = _bits(tmp_path, 12)
+    finally:
+        muter.close()
+    report(f"фоновая передача: обычно «{before}», во время игры «{during}»")
+    if before.startswith("Transferred"):
+        assert not during.startswith("Transferred")
+
+
+# --- с кем говорит игра ------------------------------------------------------------------------------------------
+
+def test_peek_finds_the_game_server(report):
+    """Понарошку игра: много UDP на один адрес, чуть-чуть на другой."""
+    talk = ("import socket, time\ns = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(0.05)\n"
+            "ask = bytes.fromhex('123401000001000000000000') + b'\\x07example\\x03com\\x00\\x00\\x01\\x00\\x01'\n"
+            "for i in range(400):\n"
+            "    s.sendto(ask, ('1.1.1.1' if i % 8 else '8.8.8.8', 53))\n"
+            "    try: s.recv(512)\n"
+            "    except OSError: pass\n"
+            "    time.sleep(0.02)\n")
+    child = subprocess.Popen([sys.executable, "-c", talk])
+    try:
+        time.sleep(1)
+        look = peers.peek(3.0)
+    finally:
+        child.kill()
+    report(f"игра говорит с {look.talks.get(child.pid)}, скорость {look.speed.get(child.pid)}")
+    assert look.server(child.pid) == "1.1.1.1"
+    assert min(look.speed[child.pid]) > 100
+
+
+def test_way_to_the_server(report):
+    """На серверах GitHub пинг наружу закрыт, поэтому тут важно только не упасть и не соврать."""
+    hops = route.path("1.1.1.1")
+    route.measure("1.1.1.1", hops, rounds=4, gap=0.05)
+    verdict = route.judge(hops)
+    report(f"дорога: узлов {len(hops)}, {[(h.number, h.address, h.ping) for h in hops]}, вывод {verdict}")
+    assert hops or verdict.where == route.SILENT
+    pinger = Pinger()
+    code, who, took = pinger.send("127.0.0.1")
+    pinger.close()
+    assert who == "127.0.0.1" and took >= 0

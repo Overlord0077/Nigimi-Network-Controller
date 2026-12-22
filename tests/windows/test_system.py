@@ -10,7 +10,8 @@ import pytest
 from nigimi.core import i18n
 from nigimi.core.config import Config
 from nigimi.core.journal import Journal
-from nigimi.system import autostart, cleanup, fps, games, metrics, power, procs, registry, services, tools, tweaks, winapi
+from nigimi.system import (autostart, cleanup, fps, games, memory, metrics, power, procs, registry, services, tools,
+                           tweaks, winapi)
 from nigimi.system.gamemode import GameMode
 
 
@@ -79,11 +80,12 @@ def test_calm_and_wake():
                              creationflags=subprocess.NORMAL_PRIORITY_CLASS)
     try:
         before = procs.priority(child.pid)
-        assert procs.calm(child.pid) == before
-        assert procs.priority(child.pid) == procs.BELOW
+        was = procs.calm(child.pid)
+        assert was == before | procs.DISK_TOO
+        assert procs.priority(child.pid) == procs.BELOW and procs.disk_rank(child.pid) == procs.DISK_LOW
         assert procs.eco(child.pid) is True
-        assert procs.wake(child.pid, before)
-        assert procs.priority(child.pid) == before
+        assert procs.wake(child.pid, was)
+        assert procs.priority(child.pid) == before and procs.disk_rank(child.pid) == procs.DISK_USUAL
         assert procs.eco(child.pid) is False
     finally:
         child.kill()
@@ -110,11 +112,15 @@ def test_game_mode_round_trip(report):
         report(f"игровой режим: {steps}")
         assert steps["power"][0] == "ok" and steps["windows"][0] == "ok" and steps["eco"][0] == "ok"
         assert steps["net"][0] == "ok" and asked[0][0]["path"].lower().endswith("ping.exe")
+        assert steps["memory"][0] == "ok" and memory.importance(child.pid) == memory.VERY_LOW
+        assert steps["updates"] == ("ok", i18n.tr("step_updates_fenced"))
         assert procs.priority(child.pid) == procs.BELOW
+        mode.keep()
+        report(f"обновления просыпались во время игры: {mode.woken}")
         assert Journal().active("session", "game")["before"]["calmed"][0][0] == child.pid
         assert mode.stop() == []
         assert asked[-1] is None
-        assert procs.priority(child.pid) == procs.NORMAL
+        assert procs.priority(child.pid) == procs.NORMAL and memory.importance(child.pid) == memory.USUAL
         after = (power.snapshot(), {n: services.running(n) for n in ("DoSvc", "BITS", "wuauserv")},
                  registry.read("HKCU", r"Software\Microsoft\GameBar", "AutoGameModeEnabled"))
         assert after == before
@@ -125,6 +131,7 @@ def test_game_mode_round_trip(report):
         fresh = GameMode(config, Journal(), net, lambda *_: None)
         assert fresh.recover()
         assert (power.snapshot(), procs.priority(child.pid)) == (before[0], procs.NORMAL)
+        assert memory.importance(child.pid) == memory.USUAL and procs.disk_rank(child.pid) == procs.DISK_USUAL
     finally:
         child.kill()
         power.remove_ours()

@@ -15,8 +15,9 @@ BALANCED, HIGH, OURS = "balanced", "high", "ours"
 
 @pytest.fixture
 def pc(monkeypatch):
-    """Кусочек Windows: план питания, одно значение реестра и службы обновлений."""
-    state = types.SimpleNamespace(plan=BALANCED, bar=None, running={"DoSvc", "BITS"}, broken=False)
+    """Кусочек Windows: план питания, одно значение реестра, службы обновлений и фоновые программы."""
+    state = types.SimpleNamespace(plan=BALANCED, bar=None, running={"DoSvc", "BITS"}, broken=False, wall=True, fenced=False,
+                                  apps={}, weight={}, squeezed=[], priority={})
 
     def restore(before):
         if state.broken:
@@ -34,8 +35,18 @@ def pc(monkeypatch):
         restore=lambda *a: setattr(state, "bar", a[3] and tuple(a[3]))))
     monkeypatch.setattr(gamemode, "services", types.SimpleNamespace(
         running=lambda n: n in state.running, start=state.running.add,
-        stop=lambda n: state.running.discard(n) or True))
-    monkeypatch.setattr(gamemode, "procs", types.SimpleNamespace(by_exe=dict, KNOWN={}, UNTOUCHABLE=set(), FREE=0, LIMIT=1, MUTE=2))
+        stop=lambda n: state.running.discard(n) or True,
+        nudge=lambda n: n in state.running and state.running.discard(n) is None))
+    monkeypatch.setattr(gamemode, "procs", types.SimpleNamespace(
+        by_exe=lambda: state.apps, KNOWN={"browser.exe": ("Браузер", 0)}, UNTOUCHABLE=set(), FREE=0, LIMIT=1, MUTE=2,
+        calm=lambda pid: state.priority.setdefault(pid, 32) and state.priority.update({pid: 64}) or 32,
+        wake=lambda pid, was: state.priority.update({pid: was})))
+    monkeypatch.setattr(gamemode, "memory", types.SimpleNamespace(
+        VERY_LOW=1, importance=lambda pid: state.weight.setdefault(pid, 5), let_go=state.squeezed.append,
+        set_importance=lambda pid, level: state.weight.update({pid: level}) is None))
+    monkeypatch.setattr(GameMode, "_close_road", lambda _self: setattr(state, "fenced", state.wall) or setattr(
+        _self, "_fence", object() if state.wall else None) or state.wall)
+    monkeypatch.setattr(GameMode, "_open_road", lambda _self: setattr(state, "fenced", False) or setattr(_self, "_fence", None))
     return state
 
 
@@ -99,6 +110,49 @@ def test_failed_recovery_does_not_lose_the_original(pc):
     pc.broken = False
     assert mode.stop() == []
     assert pc.plan == BALANCED and pc.running == {"DoSvc", "BITS"}
+
+
+def test_updates_stay_without_internet_until_the_end(pc):
+    mode = new_mode()
+    mode.start()
+    assert pc.fenced and not pc.running
+    pc.running |= {"BITS", "DoSvc"}  # Windows подняла их сама
+    mode.keep()
+    assert mode.woken == 2 and not pc.running
+    mode.stop()
+    assert not pc.fenced and pc.running == {"DoSvc", "BITS"}
+
+
+def test_updates_are_stopped_even_without_the_wall(pc):
+    seen = {}
+    pc.wall = False
+    mode = GameMode(Config(), Journal(), lambda _rules: {}, lambda step, state, text: seen.setdefault(step, []).append(state))
+    mode.start()
+    assert not pc.running and seen["updates"][-1] == gamemode.OK
+    pc.running.add("BITS")
+    mode.keep()  # без стены гоняться за службами бесполезно: они качают между проверками
+    assert mode.woken == 0
+
+
+def test_background_gives_memory_and_takes_it_back(pc):
+    pc.apps = {"browser.exe": [10, 11], "game.exe": [99]}
+    mode = new_mode()
+    mode.start()
+    assert pc.weight == {10: 1, 11: 1} and pc.squeezed == [10, 11] and pc.priority == {10: 64, 11: 64}
+    pc.apps["browser.exe"].append(12)
+    mode.keep()
+    mode.keep()
+    assert pc.weight[12] == 1 and pc.squeezed == [10, 11, 12]
+    mode.stop()
+    assert pc.weight == {10: 5, 11: 5, 12: 5} and pc.priority == {10: 32, 11: 32, 12: 32}
+
+
+def test_crash_gives_memory_back_only_to_the_same_program(pc):
+    pc.apps = {"browser.exe": [10, 11]}
+    new_mode().start()
+    pc.apps = {"browser.exe": [10], "game.exe": [11]}  # номер 11 после сбоя достался другой программе
+    assert new_mode().recover()
+    assert pc.weight == {10: 5, 11: 1}
 
 
 def test_errors_speak_the_chosen_language():

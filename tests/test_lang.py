@@ -1,5 +1,6 @@
 """Переводы: в каждом языке те же строки и те же подстановки, а код и окно не просят несуществующих."""
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -33,12 +34,15 @@ def test_every_used_string_exists():
     assert sorted(used - set(RU)) == []
 
 
-def test_built_names_exist():
+def test_built_names_exist(monkeypatch):
     """Строки, имена которых складываются из частей."""
-    from nigimi.net import dns
-    from nigimi.system import cleanup, tools, tweaks
+    from nigimi.net import adapter, dns, route
+    from nigimi.system import blackbox, cleanup, profiles, tools, tweaks
     from nigimi.system.gamemode import GameMode
+    from nigimi.ui.bridge import app, check, overlay
+    from nigimi.ui.bridge import profiles as words
 
+    monkeypatch.setattr(cleanup.games, "steam_root", lambda: "")
     wanted = [f"tw_{t.key}{tail}" for t in tweaks.TWEAKS for tail in ("", "_text")]
     wanted += [f"group_{g}" for g in ("all", *tweaks.GROUPS)]
     wanted += [f"tool_{t.key}{tail}" for t in tools.TOOLS for tail in ("", "_text")]
@@ -49,12 +53,72 @@ def test_built_names_exist():
     wanted += [f"bench_{v}" for v in ("better", "worse", "same", "none")]
     wanted += [f"theme_{t}" for t in ("arcane", "tomb", "sakura", "emerald", "crimson")]
     wanted += [f"src_{s}" for s in ("steam", "epic", "gog", "riot", "custom", "known")]
+    wanted += [f"nav_{page}" for page in app.PAGES]
+    wanted += [f"game_{part}_{tab}" for part in ("tab", "text") for tab in ("mode", "lag", "lists")]
+    wanted += [f"files_{part}_{tab}" for part in ("tab", "text") for tab in ("clean", "disk", "games")]
+    wanted += [f"files_locked_{why}" for why in ("system", "game", "home")]
+    causes = re.findall(r'\badd\("(\w+)"', Path(blackbox.__file__).read_text(encoding="utf-8")) + ["game"]
+    wanted += [f"lag_{key}{tail}" for key in causes for tail in ("", "_text", "_short")]
+    wanted += [f"link_{where}{tail}" for where in (route.HOME, route.PROVIDER, route.FAR, route.GOOD, route.SILENT, "wifi",
+                                                   "vpn") for tail in ("", "_text")]
+    wanted += [f"link_by_{kind}" for kind in (adapter.CABLE, adapter.WIFI, adapter.VPN, adapter.MOBILE, adapter.OTHER)]
+    wanted += [f"strip_item_{key}" for key in overlay.ITEMS] + [f"strip_fps_{way}" for way in ("game", "screen", "both")]
+    wanted += [f"spot_{spot}" for spot in overlay.SPOTS]
+    wanted += [f"pf_{row.key}{tail}" for p in profiles.PROFILES for row in p.rows for tail in ("", "_text")]
+    wanted += [name for names in words.LEVELS.values() for name in names]
+    wanted += [f"chk_{key}" for key in check.ICONS]
+    wanted += [f"chk_{key}_text" for key in check.ICONS if not key.endswith("_ok")]
+    wanted += [f"chk_do_{kind}" for kind in ("page", "profile", "url", "tweak", "open", "run")]
     assert [key for key in wanted if key not in RU] == []
+
+
+def test_every_finding_has_an_icon():
+    from nigimi.system import checkup
+    from nigimi.ui.bridge import check
+
+    keys = set(re.findall(r'Finding\("(\w+)"', Path(checkup.__file__).read_text(encoding="utf-8")))
+    assert keys == set(check.ICONS)
+
+
+def given_in_python(text: str) -> list[tuple[str, set[str]]]:
+    """Вызовы tr("ключ", поле=...) и какие поля в них переданы."""
+    out = []
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "tr" and node.args \
+                and isinstance(node.args[0], ast.Constant) and all(word.arg for word in node.keywords):
+            out.append((node.args[0].value, {word.arg for word in node.keywords}))
+    return out
+
+
+def given_in_qml(text: str) -> list[tuple[str, set[str]]]:
+    """То же для Tr.f("ключ", { поле: ... }): смотрим только на верхний уровень скобок."""
+    out = []
+    for call in re.finditer(r'Tr\.f\("(\w+)", \{', text):
+        depth, flat = 1, ""
+        for letter in text[call.end():]:
+            depth += (letter in "{([") - (letter in "})]")
+            if not depth:
+                break
+            flat += letter if depth == 1 else ""
+        out.append((call[1], set(re.findall(r"(?:^|,)\s*(\w+):", flat))))
+    return out + [(key, set()) for key in re.findall(r"\bTr\.s\.(\w+)", text)]
+
+
+def test_given_values_match_the_text():
+    """Окно и код передают каждой строке все её подстановки, иначе на экране останется «{n}»."""
+    wrong = []
+    for path in [*ROOT.rglob("*.qml"), *ROOT.rglob("*.py")]:
+        text = path.read_text(encoding="utf-8")
+        for key, given in (given_in_qml if path.suffix == ".qml" else given_in_python)(text):
+            if set(fields(RU.get(key, ""))) - given:
+                wrong.append((path.name, key, sorted(given), fields(RU[key])))
+    assert wrong == []
 
 
 def test_nothing_is_forgotten():
     """Лишних строк, которые никто не показывает, быть не должно."""
     code = "\n".join(p.read_text(encoding="utf-8") for ext in ("*.qml", "*.py") for p in ROOT.rglob(ext))
-    built = ("tw_", "group_", "tool_", "clean_", "dns_", "step_", "bench_", "theme_", "src_", "nav_", "tray_", "key_")
+    built = ("tw_", "group_", "tool_", "clean_", "dns_", "step_", "bench_", "theme_", "src_", "nav_", "tray_", "key_",
+             "lag_", "link_", "strip_", "spot_", "chk_", "pf_", "lv_", "files_", "game_t")
     lost = [key for key in RU if key not in code and not key.startswith(built)]
     assert lost == []
