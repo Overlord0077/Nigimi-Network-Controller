@@ -236,7 +236,11 @@ def test_speed_counter(client, curls, report):
     seen = sum(app["down"] for event in client.events if event.get("ev") == "rates"
                for app in event["apps"] if app["path"].lower() == limited.lower())
     rates = [event for event in client.events if event.get("ev") == "rates"]
-    report(f"сообщений о скорости {len(rates)}, последнее: {rates[-1:]}")
+    for event in rates:
+        busy = [app for app in event["apps"] if app["down"] or app["up"] or "limited" in app["name"]]
+        report(f"в сообщении: {busy}")
+    journal = paths.user_dir() / "logs" / "engine.log"
+    report("журнал: " + (journal.read_text(encoding="utf-8") if journal.exists() else "пусто"))
     done = subprocess.run([curls[1], "-s", "-L", "-o", "NUL", "-w", "%{size_download}", BIG], capture_output=True, text=True)
     size = float(done.stdout)
     report(f"счётчик скорости: файл {size / 1e6:.1f} МБ, насчитано {seen / 1e6:.1f} МБ, скорость {got / 1e6:.1f} МБ/с")

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import struct
 import threading
 from ctypes import wintypes as w
@@ -139,8 +140,7 @@ class NetTrace:
 
     def _pump(self) -> None:
         code = winapi.advapi32.ProcessTrace(ctypes.byref(self._trace), 1, None, None)
-        if code not in (0, 1223):
-            LOG.warning("ProcessTrace закончился с кодом %s", code)
+        LOG.log(logging.INFO if code in (0, 1223) else logging.WARNING, "Счётчик скорости закончил, код %s", code)
 
     def _stop_session(self) -> None:
         winapi.advapi32.ControlTraceW(self._session, None, ctypes.byref(_properties()), 1)
