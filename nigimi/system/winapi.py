@@ -60,6 +60,7 @@ class WinError(OSError):
         super().__init__(code, f"{where}: {text} (код {code})")
         self.where = where
         self.code = code
+        self.said = f"{text} ({code})" if text else ""
 
 
 def is_admin() -> bool:

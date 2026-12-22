@@ -91,7 +91,7 @@ class Program:
         self.app = app.App(self.jobs, self.game, self.net, self.settings)
         self.tweaks = system.Tweaks(self.jobs, self.journal)
         self.cleanup = system.Cleanup(self.jobs)
-        self.tools = system.Tools(self.jobs, self.journal)
+        self.tools = system.Tools(self.jobs, self.journal, self.game.mode)
         self.dns = system.Dns(self.config, self.jobs, self.journal)
         self.rollback = system.Rollback(self.jobs, self.journal)
         self.names = {"Settings": self.settings, "Lang": self.lang, "App": self.app, "Stats": self.stats,

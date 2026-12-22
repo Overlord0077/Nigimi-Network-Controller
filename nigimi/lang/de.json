@@ -98,5 +98,5 @@
  "hi_title": "Willkommen", "hi_text": "Nigimi hilft deinem Spiel: Es bremst Netz und Hintergrundprogramme und stellt danach alles zurück.", "hi_theme": "Wähle eine Farbe", "hi_tray": "Das Kreuz versteckt das Fenster im Infobereich neben der Uhr. Beenden geht über das Symbol dort.", "hi_go": "Los geht's",
  "crash_restored": "Nigimi wurde zuletzt unerwartet beendet. Die Spielmodus-Einstellungen sind zurückgestellt",
  "need_admin": "Nigimi braucht Administratorrechte: Ohne sie lässt Windows Netz und Energie nicht steuern.\n\nStarte es noch einmal und drücke «Ja».",
-  "err_offline": "Keine Internetverbindung", "err_dns_dead": "Über diesen DNS öffnen sich keine Seiten, der vorherige ist zurück", "err_engine_start": "Der Netzwerkhelfer ist nicht gestartet", "err_engine_silent": "Der Netzwerkhelfer hat nicht geantwortet", "err_engine": "Fehler im Netzwerkhelfer", "err_closing": "Das Programm wird beendet"
+  "err_windows": "Windows hat das abgelehnt", "err_offline": "Keine Internetverbindung", "err_dns_dead": "Über diesen DNS öffnen sich keine Seiten, der vorherige ist zurück", "err_engine_start": "Der Netzwerkhelfer ist nicht gestartet", "err_engine_silent": "Der Netzwerkhelfer hat nicht geantwortet", "err_engine": "Fehler im Netzwerkhelfer", "err_closing": "Das Programm wird beendet"
 }

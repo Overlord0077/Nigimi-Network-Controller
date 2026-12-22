@@ -72,7 +72,7 @@ jobs:
       - name: Программа проверяет сама себя
         shell: pwsh
         env:
-          NIGIMI_DATA: ${{ runner.temp }}\nigimi-data
+          NIGIMI_DATA: ${{ runner.temp }}\Папка с пробелом
         run: |
           $p = Start-Process dist/Nigimi/Nigimi.exe -ArgumentList '--selftest', "$PWD\out" -PassThru
           if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "не дождалась" }

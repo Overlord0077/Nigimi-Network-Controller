@@ -63,11 +63,15 @@ def uninstall(restore: bool) -> int:
     from .core.config import Config
     from .core.journal import Journal
     from .system import autostart, power
+    from .system.gamemode import GameMode
     from .ui.bridge.system import undo_entry, undo_everything
 
     quit_running()
     i18n.use(Config()["language"])
-    failed = undo_everything(Journal(), undo_entry) if restore else 0
+    journal = Journal()
+    # программа могла упасть посреди игры: временное возвращаем всегда, даже если твики просили оставить
+    GameMode(Config(), journal, lambda _rules: {}, lambda *_: None).recover()
+    failed = undo_everything(journal, undo_entry) if restore else 0
     for job in (autostart.disable, power.remove_ours):
         try:
             job()

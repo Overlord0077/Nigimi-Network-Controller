@@ -7,12 +7,12 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 
 from ...core import log
 from ...core.config import Config
-from ...core.i18n import tr
+from ...core.i18n import explain, tr
 from ...net import ping
 from ...system import fps, games, procs, winapi
 from ...system.gamemode import FAIL, GameMode
 from ..models import DictListModel
-from .base import Jobs, short
+from .base import Jobs
 
 LOG = log.get("game")
 ICONS = {"power": "zap", "windows": "gamepad-2", "eco": "leaf", "updates": "cloud-download", "net": "wifi"}
@@ -65,7 +65,7 @@ class Game(QObject):
                             "detail": known.get(key, {}).get("detail", "")} for key in GameMode.STEPS])
 
     def _from_step(self, key: str, state: str, detail: str) -> None:
-        self._jobs.ui(lambda: self._steps.update(key, state_=state, detail=short(detail) if detail else ""))
+        self._jobs.ui(lambda: self._steps.update(key, state_=state, detail=explain(detail) if detail else ""))
 
     @Slot(str, bool)
     def setStep(self, key: str, on: bool) -> None:
@@ -100,14 +100,14 @@ class Game(QObject):
             elif on:
                 self.toast.emit("ok", tr("game_on_auto", name=self.gameName) if auto and self._current else tr("game_on"))
             elif problems:
-                self.toast.emit("bad", tr("game_off_part", error=short(problems[0])))
+                self.toast.emit("bad", tr("game_off_part", error=explain(problems[0])))
             else:
                 self.toast.emit("ok", tr("game_off"))
             self.changed.emit()
 
         def fail(error: Exception) -> None:
             self._busy = False
-            self.toast.emit("bad", short(error))
+            self.toast.emit("bad", explain(error))
             self.changed.emit()
 
         self._jobs.run(self.mode.start if on else self.mode.stop, finish, fail)
@@ -321,7 +321,7 @@ class Game(QObject):
             self._set_bench(state="idle", progress=0.0, text="")
         else:
             self._set_bench(state="idle", progress=0.0, text="")
-            self.toast.emit("bad", tr("bench_fail", error=short(error)))
+            self.toast.emit("bad", tr("bench_fail", error=explain(error)))
         self.changed.emit()
 
     def close(self) -> None:
