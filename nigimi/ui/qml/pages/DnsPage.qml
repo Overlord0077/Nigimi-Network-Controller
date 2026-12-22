@@ -37,7 +37,7 @@ Item {
             active: current
             glow: 0
             hoverable: true
-            IconBox { id: box; x: 14; anchors.verticalCenter: parent.verticalCenter; size: 34; icon: ({ auto: "router", custom: "pin", adguard: "shield", quad9: "shield-check", yandex: "globe", google: "search", cloudflare: "zap", opendns: "server" })[row.key] || "server"; lit: row.current || row.best; tone: row.best ? Theme.ok : Theme.accent }
+            IconBox { id: box; anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter } size: 34; icon: ({ auto: "router", custom: "pin", adguard: "shield", quad9: "shield-check", yandex: "globe", google: "search", cloudflare: "zap", opendns: "server" })[row.key] || "server"; lit: row.current || row.best; tone: row.best ? Theme.ok : Theme.accent }
             Column {
                 anchors { left: box.right; leftMargin: 14; verticalCenter: parent.verticalCenter }
                 width: 268
@@ -87,6 +87,7 @@ Item {
         height: 42
         Field {
             id: own
+            anchors.left: parent.left
             width: 300
             icon: "pin"
             placeholderText: Tr.s.dns_own

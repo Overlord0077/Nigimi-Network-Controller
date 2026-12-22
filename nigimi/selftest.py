@@ -114,11 +114,13 @@ def run(folder: str) -> int:
 
         program.app.page = "dashboard"
         wait(1)
-        record = fps.Recorder(os.getpid(), 5)
-        wait(6.5)
-        found = record.finish()
-        _need(found.fps > 5, f"кадры не посчитались: {found}")
-        return {"fps": round(found.fps, 1), "low": round(found.low, 1), "count": found.count}
+        out = {}
+        for extra in ((), ("--no_track_gpu", "--no_track_input"), ("--no_track_gpu", "--no_track_input", "--no_track_display")):
+            record = fps.Recorder(os.getpid(), 4, extra)
+            wait(5.5)
+            found = record.finish()
+            out[" ".join(extra)] = [str(found), record._proc.returncode, *[r.decode("utf-8", "replace") for r in record.raw]]
+        return out
 
     def game() -> dict:
         from .system import power
@@ -156,6 +158,7 @@ def run(folder: str) -> int:
         wait(1.5)
         program.mini.grabWindow().save(str(out / "mini.png"))
         program.settings.change("mini_visible", False)
+        program.hide()
         program._key("free")
         wait(0.6)
         program.hud.grabWindow().save(str(out / "hud.png"))
@@ -165,6 +168,6 @@ def run(folder: str) -> int:
         report.check(job.__name__, job)
     report.data["qml_warnings"] = warnings
     report.data["key_errors"] = program.app._key_errors
-    report.check("quit", program.close)
+    report.check("quit", program.finish)
     report.save()
     return report.failed

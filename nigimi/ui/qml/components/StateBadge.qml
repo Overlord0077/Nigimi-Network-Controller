@@ -18,8 +18,7 @@ Item {
     }
     Item {
         id: lamp
-        x: 16
-        anchors.verticalCenter: parent.verticalCenter
+        anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
         width: 10; height: 10
         Rectangle { anchors.centerIn: parent; width: 26; height: 26; radius: 13; color: root.tone; opacity: 0.10 + 0.08 * Math.sin(Clock.time * 2.4) }
         Rectangle { anchors.centerIn: parent; width: 16; height: 16; radius: 8; color: root.tone; opacity: 0.22 }

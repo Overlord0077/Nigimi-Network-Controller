@@ -43,7 +43,7 @@ Item {
             radius: 14
             hoverable: active_
             opacity: active_ ? 1 : 0.62
-            IconBox { id: box; x: 14; anchors.verticalCenter: parent.verticalCenter; size: 36; icon: row.icon; lit: row.active_ }
+            IconBox { id: box; anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter } size: 36; icon: row.icon; lit: row.active_ }
             Column {
                 anchors { left: box.right; leftMargin: 14; right: moment.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
                 spacing: 2

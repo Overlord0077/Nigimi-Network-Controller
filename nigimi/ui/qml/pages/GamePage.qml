@@ -36,6 +36,7 @@ Item {
     // --- шаги ---------------------------------------------------------------------------
     Card {
         id: steps
+        anchors.left: parent.left
         y: head.height + page.gap
         width: page.leftW
         height: page.topH
@@ -91,9 +92,9 @@ Item {
     // --- замер ----------------------------------------------------------------------------
     Card {
         id: bench
-        x: page.leftW + page.gap
+        anchors.right: parent.right
         y: steps.y
-        width: page.width - x
+        width: page.width - page.leftW - page.gap
         height: page.topH
         padding: 20
         readonly property var r: Game.benchResult
@@ -219,6 +220,7 @@ Item {
     // --- игры --------------------------------------------------------------------------------
     Card {
         id: library
+        anchors.left: parent.left
         y: steps.y + page.topH + page.gap
         width: Math.round((page.width - page.gap) * 0.42)
         height: page.height - y
@@ -263,9 +265,9 @@ Item {
 
     // --- фоновые программы ----------------------------------------------------------------------
     Card {
-        x: library.width + page.gap
+        anchors.right: parent.right
         y: library.y
-        width: page.width - x
+        width: page.width - library.width - page.gap
         height: library.height
         padding: 18
         Item {

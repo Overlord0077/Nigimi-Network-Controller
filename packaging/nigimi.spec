@@ -54,7 +54,7 @@ a = Analysis(
 # Qt приносит много лишнего. Оставляем только то, чем пользуется наше окно.
 KEEP_QML = re.compile(r"qml/(QtQml(/Models|/WorkerScript|/Base)?|QtQuick(/Window|/Templates|/Shapes)?|"
                       r"QtQuick/Controls(/Basic|/impl|/Basic/impl)?)/[^/]+$", re.I)
-DROP = re.compile(r"(opengl32sw|/translations/|/designer/|/qmltooling/|/qmllint/|/sqldrivers/|/printsupport/|"
+DROP = re.compile(r"(opengl32sw|qdirect2d|lib(crypto|ssl)-3-x64|Qt6LabsStyleKit|Qt6QuickNativeStyle|/translations/|/designer/|/qmltooling/|/qmllint/|/sqldrivers/|/printsupport/|"
                   r"/webview/|/position/|/multimedia/|/platforminputcontexts/|/networkinformation/|/tls/|/generic/|"
                   r"Qt6(Quick3D|Quick3DUtils|Designer|Test|QuickTest|Sql|PrintSupport|Help|Pdf|VirtualKeyboard|"
                   r"RemoteObjects|Sensors|SensorsQuick|Scxml|StateMachine|Charts|DataVis|Graphs|LabsAnimation|"
