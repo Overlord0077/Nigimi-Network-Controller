@@ -4,7 +4,7 @@
 Press the circle and the network and CPU go to your game. Quit the game and everything is back as it was.</p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.2/Nigimi_Setup.exe"><img src="docs/en/download.png" width="410" alt="Download Nigimi 3.1, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe"><img src="docs/en/download.png" width="410" alt="Download Nigimi 3.1, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="README.md">Русский</a></sub>
 </p>
 
@@ -16,7 +16,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 
 **Game mode.** Starts with your game or with one button. The CPU keeps a high clock, background programs give the CPU, memory and disk to the game, Windows updates stop, and cloud and torrent clients wait offline until you finish.
 
-**A strip over the game.** Game FPS and monitor FPS side by side, 1% lows, ping, GPU, CPU and memory. The mouse goes right through it, and Nigimi finds a free spot for each game. You can also set it up by hand and watch it change right on the screen. `Ctrl+Alt+M` moves it during the game.
+**Mini panel.** Game FPS and monitor FPS side by side, 1% lows, ping, GPU, CPU and memory. It is the same on the desktop and in games: what you set up is what you see. Choose a row, a column or a card and drag it anywhere on the screen. In games the mouse goes right through it. `Ctrl+Alt+M` moves it during the game.
 
 **"Why it lags".** The game stuttered? Press `Ctrl+Alt+L`. Nigimi says what ran short: memory, video memory, disk, CPU or internet, and which program took it. After the game it shows the average FPS and the main cause of freezes.
 
@@ -36,7 +36,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 
 **DNS.** Compares six well-known servers and your current one, measured from your own computer. If sites stop opening after a change, the previous server comes back by itself.
 
-**Tray and mini panel.** The icon by the clock changes colour: normal, game, limit, muted. The mini panel shows FPS, ping and load on top of other windows. In stealth mode there is no icon, and `Ctrl+Alt+N` opens the window.
+**Tray.** The icon by the clock changes colour: normal, game, limit, muted. In stealth mode there is no icon, and `Ctrl+Alt+N` opens the window.
 
 <table>
 <tr>
@@ -44,7 +44,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 <td><img src="docs/en/lag.webp" alt="Why the game lags"></td>
 </tr>
 <tr>
-<td><img src="docs/en/mini.webp" alt="In-game strip and mini panel"></td>
+<td><img src="docs/en/mini.webp" alt="Mini panel settings"></td>
 <td><img src="docs/en/profiles.webp" alt="GTA V and CS2 profiles"></td>
 </tr>
 <tr>
@@ -65,7 +65,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.2/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow.
 
