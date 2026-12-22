@@ -48,6 +48,8 @@ class Net(QObject):
         self._jobs = jobs
         self.client = client or EngineClient(self._from_engine)
         self._lock = threading.RLock()
+        self._sending = threading.Lock()
+        self._sent = self._answered = 0
         self._mine: dict[str, dict] = {}
         self._session: list[dict] = []
         self._driver = False
@@ -84,13 +86,24 @@ class Net(QObject):
             out.update(self._mine)
             return [dict(rule) for rule in out.values()]
 
+    def _send(self) -> dict:
+        """Отправляет правила помощнику. Строго по одной и всегда самый свежий список:
+        при быстрых щелчках старый список не должен прийти последним."""
+        with self._sending:
+            self._sent += 1
+            return {**self.client.apply(self._merged()), "number": self._sent}
+
+    def _revive(self) -> dict:
+        with self._sending:
+            return self.client.restore()
+
     def session_rules(self, rules: list[dict] | None) -> dict:
         """Зовёт игровой режим из своего потока. None снимает его правила."""
         with self._lock:
             before, self._session = self._session, [self._clean(rule) for rule in rules or []]
             if not before and not self._session:
                 return dict(EMPTY)
-        result = self.client.apply(self._merged())
+        result = self._send()
         self._jobs.ui(lambda: self._applied(result))
         return result
 
@@ -109,9 +122,13 @@ class Net(QObject):
             self.changed.emit()
             self.toast.emit("bad", tr("net_fail", error=explain(error)))
 
-        self._jobs.run(lambda: self.client.apply(self._merged()), finish, fail)
+        self._jobs.run(self._send, finish, fail)
 
     def _applied(self, result: dict) -> None:
+        number = result.get("number", self._answered)
+        if number < self._answered:
+            return  # ответ на уже устаревший список
+        self._answered = number
         self._driver = result.get("driver", False)
         errors = {path.lower(): text for path, text in result.get("errors", {}).items()}
         self._refresh_rules(errors)
@@ -215,7 +232,7 @@ class Net(QObject):
         elif kind == "limiter-failed":
             self._jobs.ui(lambda: self._limiter_failed(message.get("error", "")))
         elif kind == "lost":
-            self._jobs.run(self.client.restore, self._restored,
+            self._jobs.run(self._revive, self._restored,
                            lambda e: self.toast.emit("bad", tr("net_fail", error=explain(e))))
 
     def _restored(self, result: dict) -> None:
