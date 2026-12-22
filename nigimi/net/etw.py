@@ -69,9 +69,12 @@ def _properties() -> PROPERTIES:
 class NetTrace:
     """Считает байты по процессам, пока запущен."""
 
-    def __init__(self, on_pid=None) -> None:
+    def __init__(self, on_pid=None, session: str = SESSION_NAME, peers: bool = False) -> None:
+        """peers: запоминать ещё и адреса, с которыми разговаривает каждый процесс."""
         # имя процесса узнаём сразу: короткоживущая программа может закрыться раньше, чем мы посчитаем
         self._on_pid = on_pid or (lambda pid: None)
+        self._name = session
+        self.peers: dict[tuple[int, bool, bytes, bytes], int] | None = {} if peers else None
         self._acc: tuple[dict[int, int], dict[int, int]] = ({}, {})
         self.seen = 0
         self._failed = False
@@ -109,6 +112,9 @@ class NetTrace:
         else:
             acc[pid] = size
             self._on_pid(pid)
+        if self.peers is not None and not six:
+            pair = pid, raw[40] in (42, 43), body[8:12], body[12:16]
+            self.peers[pair] = self.peers.get(pair, 0) + size
 
     def start(self) -> None:
         if self.running:
@@ -123,9 +129,9 @@ class NetTrace:
         api.ProcessTrace.argtypes = [ctypes.POINTER(ctypes.c_uint64), U32, ctypes.c_void_p, ctypes.c_void_p]
         api.CloseTrace.argtypes = [ctypes.c_uint64]
 
-        api.ControlTraceW(0, SESSION_NAME, ctypes.byref(_properties()), 1)  # остаток после сбоя
+        api.ControlTraceW(0, self._name, ctypes.byref(_properties()), 1)  # остаток после сбоя
         session = ctypes.c_uint64()
-        code = api.StartTraceW(ctypes.byref(session), SESSION_NAME, ctypes.byref(_properties()))
+        code = api.StartTraceW(ctypes.byref(session), self._name, ctypes.byref(_properties()))
         if code:
             raise WinError("Счётчик скорости не запустился", code)
         self._session = session
@@ -137,7 +143,7 @@ class NetTrace:
         kind = ctypes.WINFUNCTYPE(None, ctypes.c_void_p)
         self._callback = kind(self._on_event)
         logfile = LOGFILE()
-        logfile.LoggerName = SESSION_NAME
+        logfile.LoggerName = self._name
         logfile.ProcessTraceMode = 0x100 | 0x10000000  # в реальном времени, новый формат записей
         logfile.EventRecordCallback = ctypes.cast(self._callback, ctypes.c_void_p)
         trace = api.OpenTraceW(ctypes.byref(logfile))

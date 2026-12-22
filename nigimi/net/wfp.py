@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import ctypes
+import hashlib
+import struct
 from ctypes import wintypes as w
 
 from ..system import winapi
@@ -75,10 +77,11 @@ LAYERS = (
     "a3b42c97-9f04-4672-b87e-cee9c483257f",  # входящие соединения IPv6
 )
 CONDITION_APP = "d78e1e87-8644-4ea5-9437-d809ecefc971"
+CONDITION_USER = "af043a0a-b34d-4f86-979c-c90371af6e66"
 SUBLAYER_KEY = "6e696769-6d69-4e47-9d01-6d7574650001"
 SESSION_DYNAMIC = 0x1
 ACTION_BLOCK = 0x1001
-TYPE_UINT8, TYPE_BLOB = 1, 12
+TYPE_UINT8, TYPE_BLOB, TYPE_DESCRIPTOR = 1, 12, 14
 
 
 class _USTRING(ctypes.Structure):
@@ -108,6 +111,12 @@ def native_id(path: str) -> bytes:
     if not winapi.kernel32.QueryDosDeviceW(path[:2], device, 1024):
         raise WinError(f"Не нашла диск {path[:2]}", ctypes.get_last_error())
     return (_downcase(device.value + path[2:]) + "\0").encode("utf-16-le")
+
+
+def service_sid(name: str) -> str:
+    """Личный номер службы. Все службы живут в одинаковых svchost.exe, отличить их можно только по нему."""
+    digest = hashlib.sha1(name.upper().encode("utf-16-le")).digest()
+    return "S-1-5-80-" + "-".join(map(str, struct.unpack("<5I", digest)))
 
 
 class Muter:
@@ -168,7 +177,6 @@ class Muter:
         code = self._api.FwpmGetAppIdFromFileName0(w.LPCWSTR(path), ctypes.byref(blob))
         if code:
             raise WinError(f"Не нашла файл {path}", code)
-        added: list[int] = []
         try:
             own = native_id(path)
             data = ctypes.create_string_buffer(own, len(own))
@@ -180,9 +188,41 @@ class Muter:
                 cond.matchType = 0
                 cond.value.type = TYPE_BLOB
                 cond.value.v.ptr = address
+            self._rules[key] = self._block(conds, "Программа заглушена")
+        finally:
+            self._api.FwpmFreeMemory0(ctypes.byref(blob))
+        return True
+
+    def add_service(self, name: str) -> bool:
+        """Закрывает сеть одной службе Windows, не трогая остальные."""
+        key = f"service:{name.lower()}"
+        if key in self._rules:
+            return False
+        self._open()
+        convert = winapi.advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW
+        convert.argtypes = [w.LPCWSTR, w.DWORD, ctypes.c_void_p, ctypes.c_void_p]
+        descriptor, size = ctypes.c_void_p(), w.DWORD()
+        if not convert(f"O:SYG:SYD:(A;;CCRC;;;{service_sid(name)})", 1, ctypes.byref(descriptor), ctypes.byref(size)):
+            raise WinError(f"Служба {name}", ctypes.get_last_error())
+        try:
+            blob = BLOB(size.value, descriptor.value)
+            conds = (CONDITION * 1)()
+            conds[0].fieldKey = GUID.of(CONDITION_USER)
+            conds[0].matchType = 0
+            conds[0].value.type = TYPE_DESCRIPTOR
+            conds[0].value.v.ptr = ctypes.addressof(blob)
+            self._rules[key] = self._block(conds, "Служба Windows ждёт конца игры")
+        finally:
+            winapi.kernel32.LocalFree(descriptor)
+        return True
+
+    def _block(self, conds, title: str) -> list[int]:
+        """Одно и то же запрещающее правило на всех слоях. Либо встают все, либо ни одного."""
+        added: list[int] = []
+        try:
             for layer in LAYERS:
                 rule = FILTER()
-                rule.displayData = DISPLAY("Nigimi", "Программа заглушена")
+                rule.displayData = DISPLAY("Nigimi", title)
                 rule.layerKey = GUID.of(layer)
                 rule.subLayerKey = GUID.of(SUBLAYER_KEY)
                 rule.weight.type = TYPE_UINT8
@@ -199,10 +239,7 @@ class Muter:
             for number in added:
                 self._api.FwpmFilterDeleteById0(self._engine, number)
             raise
-        finally:
-            self._api.FwpmFreeMemory0(ctypes.byref(blob))
-        self._rules[key] = added
-        return True
+        return added
 
     def remove(self, path: str) -> bool:
         numbers = self._rules.pop(path.lower(), None)
