@@ -229,6 +229,14 @@ def test_speed_counter(client, curls, report):
     time.sleep(2.5)
     report(f"сырые события: {raw}, поток жив: {trace.running}, накоплено: {trace.take()}")
     trace.stop()
+    from nigimi.net.limiter import PidPaths
+    second = etw.NetTrace(PidPaths().full)
+    second.start()
+    for _ in range(4):
+        fetch(limited, BIG, 30)
+        time.sleep(1)
+        report(f"второй счётчик: событий {second.seen}, накоплено {second.take()}")
+    second.stop()
     client.watch(True)
     time.sleep(1.5)
     got = fetch(limited, BIG, 30)[0]
@@ -238,7 +246,7 @@ def test_speed_counter(client, curls, report):
     rates = [event for event in client.events if event.get("ev") == "rates"]
     for event in rates:
         busy = [app for app in event["apps"] if app["down"] or app["up"] or "limited" in app["name"]]
-        report(f"в сообщении: {busy}")
+        report(f"в сообщении: {busy}, событий {event['events']}")
     journal = paths.user_dir() / "logs" / "engine.log"
     report("журнал: " + (journal.read_text(encoding="utf-8") if journal.exists() else "пусто"))
     done = subprocess.run([curls[1], "-s", "-L", "-o", "NUL", "-w", "%{size_download}", BIG], capture_output=True, text=True)

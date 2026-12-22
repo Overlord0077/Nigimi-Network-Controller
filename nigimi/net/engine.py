@@ -156,7 +156,7 @@ class Engine:
             if not self._watching:
                 continue
             try:
-                self._post({"ev": "rates", "apps": self._rates(span)})
+                self._post({"ev": "rates", "apps": self._rates(span), "events": self._trace.seen})
             except Exception:  # noqa: BLE001
                 LOG.exception("Скорость не посчиталась")
 
