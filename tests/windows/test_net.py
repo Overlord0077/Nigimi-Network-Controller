@@ -211,13 +211,32 @@ def test_driver_leaves_with_limit(client, curls):
 
 def test_speed_counter(client, curls, report):
     limited, _ = curls
+    raw = {}
+    trace = etw.NetTrace()
+    original = trace._on_event
+
+    def spy(record):
+        head = ctypes.string_at(record, 112)
+        number = head[40] | head[41] << 8
+        raw[number] = raw.get(number, 0) + 1
+        if number in (10, 11) and "body" not in raw:
+            raw["body"] = ctypes.string_at(int.from_bytes(head[96:104], "little"), 28).hex(), os.getpid()
+        original(record)
+
+    trace._on_event = spy
+    trace.start()
+    fetch(limited, BIG, 30)
+    time.sleep(2.5)
+    report(f"сырые события: {raw}, поток жив: {trace.running}, накоплено: {trace.take()}")
+    trace.stop()
     client.watch(True)
     time.sleep(1.5)
     got = fetch(limited, BIG, 30)[0]
     time.sleep(2)
     seen = sum(app["down"] for event in client.events if event.get("ev") == "rates"
                for app in event["apps"] if app["path"].lower() == limited.lower())
-    size = 0
+    rates = [event for event in client.events if event.get("ev") == "rates"]
+    report(f"сообщений о скорости {len(rates)}, последнее: {rates[-1:]}")
     done = subprocess.run([curls[1], "-s", "-L", "-o", "NUL", "-w", "%{size_download}", BIG], capture_output=True, text=True)
     size = float(done.stdout)
     report(f"счётчик скорости: файл {size / 1e6:.1f} МБ, насчитано {seen / 1e6:.1f} МБ, скорость {got / 1e6:.1f} МБ/с")
