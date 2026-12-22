@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+from ctypes import wintypes as w
 from pathlib import Path
 
 from . import __version__
@@ -15,6 +16,7 @@ from .system import winapi
 LOG = log.get("app")
 UI = Path(__file__).resolve().parent / "ui"
 APP_ID = "Overlord0077.Nigimi"
+SMALLEST = 1120, 660  # меньше окно не бывает, так же в Main.qml
 HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free"}
 
 
@@ -62,7 +64,10 @@ class Program:
         from .ui.tray import Tray
 
         QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
+        shrunk = shrink_to_screen()
         self.qt = QApplication.instance() or QApplication(sys.argv[:1])
+        if shrunk:  # иначе её унаследуют программы, которые мы запускаем
+            os.environ.pop("QT_SCALE_FACTOR", None)
         self.qt.setApplicationName("Nigimi")
         self.qt.setApplicationVersion(__version__)
         self.qt.setQuitOnLastWindowClosed(False)
@@ -335,6 +340,21 @@ class Program:
             self.window = self.mini = self.hud = None
             shiboken6.delete(self.engine)
             self.engine = None
+
+
+def shrink_to_screen() -> bool:
+    """Маленький экран или крупный масштаб Windows: рисуем всё мельче, чтобы окно влезло целиком."""
+    if not winapi.WINDOWS or "QT_SCALE_FACTOR" in os.environ:
+        return False
+    area = w.RECT()
+    if not winapi.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0):
+        return False
+    scale = winapi.user32.GetDpiForSystem() / 96
+    factor = min((area.right - area.left) / scale / SMALLEST[0], (area.bottom - area.top) / scale / SMALLEST[1])
+    if factor >= 1:
+        return False
+    os.environ["QT_SCALE_FACTOR"] = f"{max(factor, 0.5):.3f}"
+    return True
 
 
 def round_corners(handle: int) -> None:

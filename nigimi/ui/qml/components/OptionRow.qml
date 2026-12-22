@@ -19,7 +19,7 @@ Item {
         id: words
         anchors { left: box.visible ? box.right : parent.left; leftMargin: box.visible ? 14 : 0; right: slot.left; rightMargin: 18; verticalCenter: parent.verticalCenter }
         spacing: 3
-        Label { width: parent.width; text: root.title; font.weight: Font.Medium }
+        Label { width: parent.width; text: root.title; font.weight: Font.Medium; wrapMode: Text.WordWrap; maximumLineCount: 2 }
         Label { width: parent.width; visible: root.text !== ""; text: root.text; color: Theme.dim; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.15 }
     }
     Row {

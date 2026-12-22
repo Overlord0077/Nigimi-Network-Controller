@@ -34,12 +34,18 @@ LETTER = _letter()
 
 
 def _glow(painter: QPainter, path: QPainterPath, tone: QColor, unit: float, power: float) -> None:
-    for width, alpha in ((26, 0.05), (18, 0.08), (11, 0.13), (6, 0.22)):
+    """Сияние из многих тонких слоёв: чем дальше от линии, тем слабее, без видимых ступенек."""
+    reach, layers, before = 17.0, 34, 0.0
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    for layer in range(layers):
+        distance = reach * (1 - layer / layers)
+        light = min(0.94, 0.62 * power * math.exp(-((distance / 6.2) ** 1.25)))
+        depth = -math.log(1 - light)
         color = QColor(tone)
-        color.setAlphaF(min(1.0, alpha * power))
-        painter.setPen(QPen(color, width * unit, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+        color.setAlphaF(1 - math.exp(before - depth))
+        before = depth
+        painter.setPen(QPen(color, 2 * distance * unit, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                             Qt.PenJoinStyle.RoundJoin))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawPath(path)
 
 
@@ -50,7 +56,7 @@ def _mix(a: QColor, b: QColor, k: float) -> QColor:
 
 def full(side: int, a: str = CYAN, b: str = VIOLET, plate: bool = True) -> QImage:
     """Большой знак: тёмная плашка, кольцо с засечками, светящаяся буква."""
-    image = QImage(side, side, QImage.Format.Format_ARGB32_Premultiplied)
+    image = QImage(side, side, QImage.Format.Format_RGBA64_Premultiplied)  # 16 бит на цвет: сияние без полос
     image.fill(Qt.GlobalColor.transparent)
     first, second = QColor(a), QColor(b)
     painter = QPainter(image)
@@ -94,10 +100,13 @@ def full(side: int, a: str = CYAN, b: str = VIOLET, plate: bool = True) -> QImag
         angle = math.radians(step * 90)
         spot = QPointF(128 + math.cos(angle) * radius, 128 + math.sin(angle) * radius)
         painter.setPen(Qt.PenStyle.NoPen)
-        halo = QColor(first)
-        halo.setAlphaF(0.30)
+        halo = QRadialGradient(spot, 13)
+        for place, light in ((0.0, 0.75), (0.4, 0.42), (0.7, 0.12), (1.0, 0.0)):
+            tone = _mix(first, second, 0.3)
+            tone.setAlphaF(light)
+            halo.setColorAt(place, tone)
         painter.setBrush(halo)
-        painter.drawEllipse(spot, 9, 9)
+        painter.drawEllipse(spot, 13, 13)
         painter.setBrush(QBrush(sweep))
         painter.drawEllipse(spot, 5, 5)
 
@@ -114,7 +123,7 @@ def full(side: int, a: str = CYAN, b: str = VIOLET, plate: bool = True) -> QImag
     painter.drawPath(LETTER)
     painter.restore()
     painter.end()
-    return image
+    return image.convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 
 
 def tiny(side: int, tone: str, active: bool = False) -> QImage:

@@ -7,8 +7,8 @@ Window {
     id: win
     width: 1180
     height: 760
-    minimumWidth: 1060
-    minimumHeight: 690
+    minimumWidth: 1120
+    minimumHeight: 660
     visible: false
     title: "Nigimi"
     color: Theme.bg
@@ -34,8 +34,9 @@ Window {
     LayoutMirroring.enabled: Tr.rtl
     LayoutMirroring.childrenInherit: true
 
-    Binding { target: Clock; property: "running"; value: win.visible && win.visibility !== Window.Minimized }
-    Binding { target: Clock; property: "rate"; value: win.active ? 1 : 0.35 }
+    // человек играет, а окно открыто на втором мониторе: ни одного лишнего кадра, видеокарта нужна игре
+    Binding { target: Clock; property: "running"; value: win.visible && win.visibility !== Window.Minimized && (win.active || !Game.active) }
+    Binding { target: Clock; property: "front"; value: win.active }
 
     Rectangle { anchors.fill: parent; color: Theme.bg }
 

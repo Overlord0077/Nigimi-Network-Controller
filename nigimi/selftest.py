@@ -142,14 +142,27 @@ def run(folder: str) -> int:
 
         me = psutil.Process()
         result = {}
-        for name in ("shown", "hidden"):
-            if name == "hidden":
-                program.hide()
-                wait(2)
+        program.app.page = "dashboard"
+        for name, turn in (("shown", program.show), ("hidden", program.hide)):
+            turn()
+            wait(2)
             me.cpu_percent()
             wait(4)
             result[name] = {"memory_mb": round(me.memory_info().private / 1048576), "cpu_percent": me.cpu_percent()}
         return result
+
+    def resize() -> dict:
+        area = program.window.screen().availableGeometry()
+        size = program.window.size()
+        program.window.showMaximized()
+        wait(1.5)
+        full = program.window.geometry()
+        program.window.grabWindow().save(str(out / "maximized.png"))
+        program.window.showNormal()
+        wait(1)
+        _need(area.contains(full), f"развёрнутое окно вылезло за рабочую область: {full} и {area}")
+        _need(program.window.size() == size, f"размер не вернулся: {size} -> {program.window.size()}")
+        return {"area": str(area), "maximized": str(full)}
 
     def mini() -> str:
         program.settings.change("mini_visible", True)
@@ -162,7 +175,7 @@ def run(folder: str) -> int:
         program.hud.grabWindow().save(str(out / "hud.png"))
         return "ok"
 
-    for job in (window, pages, frames, game, mini, cost):
+    for job in (window, pages, frames, resize, game, mini, cost):
         report.check(job.__name__, job)
     report.data["qml_warnings"] = warnings
     report.data["key_errors"] = program.app._key_errors
