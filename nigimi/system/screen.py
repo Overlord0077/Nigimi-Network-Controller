@@ -5,13 +5,14 @@ from __future__ import annotations
 import ctypes
 from ctypes import wintypes as w
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from . import winapi
 
 CURRENT = 0xFFFFFFFF
 STYLE, STYLE_EXTRA = -16, -20
 TITLE_BAR, THICK_FRAME = 0x00C00000, 0x00040000  # рамка обычного окна
-TOOL_WINDOW = 0x80
+TOOL_WINDOW, TOPMOST = 0x80, 0x8
 INTERLACED = 0x2
 # Windows отбрасывает дробную часть: 59,94 Гц превращается в 59
 ROUND = {23: 24, 29: 30, 59: 60, 74: 75, 99: 100, 119: 120, 143: 144, 164: 165, 239: 240, 359: 360}
@@ -40,6 +41,13 @@ class CURSORINFO(ctypes.Structure):
     _fields_ = [("cbSize", w.DWORD), ("flags", w.DWORD), ("hCursor", ctypes.c_void_p), ("ptScreenPos", w.POINT)]
 
 
+class Box(NamedTuple):
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+
 @dataclass(frozen=True)
 class Monitor:
     device: str
@@ -48,6 +56,12 @@ class Monitor:
     right: int
     bottom: int
     hertz: int = 0
+    work: Box | None = None
+
+    @property
+    def desk(self) -> Box:
+        """Рабочий стол без панели задач."""
+        return self.work or Box(self.left, self.top, self.right, self.bottom)
 
 
 @dataclass(frozen=True)
@@ -116,14 +130,22 @@ def _describe(handle) -> Monitor | None:
     info.cbSize = ctypes.sizeof(info)
     if not handle or not winapi.user32.GetMonitorInfoW(ctypes.c_void_p(handle), ctypes.byref(info)):
         return None
-    mode, area = current(info.szDevice), info.rcMonitor
-    return Monitor(info.szDevice, area.left, area.top, area.right, area.bottom, mode.hertz if mode else 0)
+    mode, area, work = current(info.szDevice), info.rcMonitor, info.rcWork
+    return Monitor(info.szDevice, area.left, area.top, area.right, area.bottom, mode.hertz if mode else 0,
+                   Box(work.left, work.top, work.right, work.bottom))
 
 
 def monitor_of(window: int) -> Monitor | None:
     """Монитор, на котором окно занимает больше места."""
     winapi.user32.MonitorFromWindow.restype = ctypes.c_void_p
     return _describe(winapi.user32.MonitorFromWindow(w.HWND(window), 2))
+
+
+def monitor_called(device: str) -> Monitor | None:
+    """Монитор с таким именем, а если его отключили, главный: начало координат у него."""
+    known = monitors()
+    return (next((m for m in known if m.device == device), None) or next((m for m in known if m.left == m.top == 0), None)
+            or next(iter(known), None))
 
 
 def front() -> tuple[int, int]:
@@ -144,14 +166,14 @@ def _owner(window: int) -> int:
     return pid.value
 
 
-def _area(window: int) -> w.RECT:
+def area_of(window: int) -> Box:
     area = w.RECT()
     winapi.user32.GetWindowRect(w.HWND(window), ctypes.byref(area))
-    return area
+    return Box(area.left, area.top, area.right, area.bottom)
 
 
 def size_of(window: int) -> tuple[int, int]:
-    area = _area(window)
+    area = area_of(window)
     return area.right - area.left, area.bottom - area.top
 
 
@@ -160,7 +182,7 @@ def covers(window: int) -> bool:
     style = winapi.user32.GetWindowLongW(w.HWND(window), STYLE)
     if style & TITLE_BAR == TITLE_BAR or style & THICK_FRAME:
         return False
-    monitor, area = monitor_of(window), _area(window)
+    monitor, area = monitor_of(window), area_of(window)
     return monitor is not None and (area.left <= monitor.left and area.top <= monitor.top
                                     and area.right >= monitor.right and area.bottom >= monitor.bottom)
 
@@ -189,16 +211,34 @@ def cursor() -> tuple[int, int] | None:
     return info.ptScreenPos.x, info.ptScreenPos.y
 
 
-def pin(window: int, x: int, y: int) -> None:
-    """Ставит окно поверх остальных в нужную точку экрана, не отбирая у игры ввод."""
-    keep_size, no_focus, no_owner = 0x1, 0x10, 0x200
-    winapi.user32.SetWindowPos(w.HWND(window), w.HWND(-1), int(x), int(y), 0, 0, keep_size | no_focus | no_owner)
+def pin(window: int, x: int, y: int, lift: bool = True) -> None:
+    """Ставит окно поверх остальных в нужную точку экрана, не отбирая у игры ввод.
+
+    Без lift окно, которое и так поверх всех, не поднимается ещё выше: открытое рядом меню остаётся целым.
+    """
+    keep_size, keep_order, no_focus, no_owner = 0x1, 0x4, 0x10, 0x200
+    how = keep_size | no_focus | no_owner
+    if not lift and winapi.user32.GetWindowLongW(w.HWND(window), STYLE_EXTRA) & TOPMOST:
+        how |= keep_order
+    winapi.user32.SetWindowPos(w.HWND(window), w.HWND(-1), int(x), int(y), 0, 0, how)
 
 
-def corner(spot: str, area: Monitor, size: tuple[int, int], margin: int) -> tuple[int, int]:
+def corner(spot: str, area: Monitor | Box, size: tuple[int, int], margin: int) -> tuple[int, int]:
     """Точка для окна размером size в углу или у края монитора. spot: буквы t, b, l, r."""
     width, height = size
     x = (area.left + margin if "l" in spot else area.right - margin - width if "r" in spot
          else (area.left + area.right - width) // 2)
     y = area.bottom - margin - height if "b" in spot else area.top + margin
     return x, y
+
+
+def nearest(box: Box, area: Monitor | Box) -> str:
+    """У какого из шести мест стоит окно: по ширине экран делится на трети, по высоте пополам."""
+    x, y, third = (box.left + box.right) / 2, (box.top + box.bottom) / 2, (area.right - area.left) / 3
+    side = "l" if x < area.left + third else "r" if x > area.right - third else ""
+    return ("t" if y < (area.top + area.bottom) / 2 else "b") + side
+
+
+def inside(x: int, y: int, size: tuple[int, int], area: Monitor | Box) -> tuple[int, int]:
+    """Ближайшая точка, в которой окно не вылезает за край."""
+    return max(area.left, min(x, area.right - size[0])), max(area.top, min(y, area.bottom - size[1]))

@@ -22,7 +22,7 @@ def test_config_survives_restart():
 
 def test_config_ignores_garbage():
     file = paths.user_dir() / "config.json"
-    file.write_text(json.dumps({"theme": 5, "language": "de", "чужое": 1, "mini_opacity": 1}), encoding="utf-8")
+    file.write_text(json.dumps({"theme": 5, "language": "de", "чужое": 1, "strip_back": 1}), encoding="utf-8")
     config = Config()
     assert config["theme"] == DEFAULTS["theme"]
     assert config["language"] == "de"

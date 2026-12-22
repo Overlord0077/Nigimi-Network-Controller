@@ -1,4 +1,4 @@
-"""Живая проба: подставная GTA, рядом её лаунчер с бóльшим номером процесса и настоящая Nigimi поверх них.
+"""Живая проба: мини-панель на рабочем столе, в настройках и в подставной GTA, рядом с которой живёт её лаунчер.
 
 Запускает её test_screen.py отдельным процессом: play.py <папка>. Кладёт туда снимки экрана и result.json.
 """
@@ -72,6 +72,30 @@ def point(x: int, y: int) -> None:
     user32.mouse_event(1, 2, 0, 0, 0)
 
 
+def press(what: int) -> None:
+    """2 и 4: левая кнопка вниз и вверх, 8 и 16: правая."""
+    user32.mouse_event(what, 0, 0, 0, 0)
+    wait(0.15)
+
+
+def carry(start: tuple[int, int], by: tuple[int, int]) -> None:
+    """Берёт мышью и тащит, как человек: по чуть-чуть."""
+    point(*start)
+    wait(0.3)
+    press(2)
+    for step in range(1, 21):
+        point(start[0] + by[0] * step // 20, start[1] + by[1] * step // 20)
+        wait(0.03)
+    wait(0.2)
+    press(4)
+
+
+def under(x: int, y: int) -> int:
+    """Окно, которое получит щелчок в этой точке."""
+    user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [w.POINT], w.HWND
+    return user32.WindowFromPoint(w.POINT(x, y))
+
+
 def wait(seconds: float) -> None:
     from PySide6.QtCore import QEventLoop, QTimer
 
@@ -80,64 +104,62 @@ def wait(seconds: float) -> None:
     loop.exec()
 
 
+# так панель настроил живой человек в версии 3.1.0-beta.2: выбрал строку слева сверху, а на столе видел другую панель
+OLD = {"welcome_done": True, "language": "ru", "theme": "crimson", "check_updates": False, "mini_visible": True,
+       "mini_pos": [535, 12], "mini_opacity": 0.69, "mini_game": "strip", "strip_auto": False, "strip_spot": "tl", "strip_spots": {},
+       "strip_items": ["fps", "low", "ping", "gpu", "cpu", "ram"], "strip_fps": "game", "strip_column": False, "strip_scale": 0.95,
+       "strip_back": 0.36}
+
+
 def main() -> dict:
+    data = Path(os.environ["NIGIMI_DATA"]) / "user"
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "config.json").write_text(json.dumps(OLD), encoding="utf-8")
+
     from nigimi import app
     from nigimi.system import games, screen
 
-    game = disguise("GTA5.exe", str(HERE / "fake_game.py"))
-    launcher = disguise("PlayGTAV.exe", "-c", "import time; time.sleep(600)")
-    while launcher.pid < game.pid and len(children) < 200:  # номера раздаёт Windows, а нам нужен случай, когда лаунчер старше
-        launcher = disguise("PlayGTAV.exe", "-c", "import time; time.sleep(600)")
     folder = str(out / "Grand Theft Auto V").lower()
     games.library = lambda: [games.Game("Grand Theft Auto V", folder, "steam")]
-
     program = app.Program(["--tray"])
-    for key, value in {"welcome_done": True, "language": "ru", "theme": "crimson", "mini_visible": True, "check_updates": False,
-                       "strip_spot": "tl", "strip_column": True, "strip_scale": 0.8}.items():  # так полоску накрутил живой человек
-        program.config[key] = value
-    program.lang.use("ru")
     program.start()
-    result: dict = {"pids": {"game": game.pid, "launcher": launcher.pid}}
+    result: dict = {}
 
-    def state(name: str) -> None:
+    def state(name: str) -> list[int]:
         """Что сейчас на экране: и по словам программы, и по словам Windows."""
-        seen = {}
-        for key, window in (("strip", program.strip), ("panel", program.mini)):
-            if window is not None and window.isVisible():
-                area = w.RECT()
-                user32.GetWindowRect(w.HWND(int(window.winId())), ctypes.byref(area))
-                seen[key] = [area.left, area.top, area.right, area.bottom]
-        current = program.game.current
-        result[name] = {"game": current and [current[0], Path(current[1]).name, current[2]], "mode": program.overlay.mode, "seen": seen,
-                        "fps": round(program.stats._frames.fps), "active": program.game.active,
-                        "shy": getattr(program.overlay, "shy", None), "editing": getattr(program.overlay, "editing", None),
-                        "cursor": cursor(), "front": user32.GetForegroundWindow() == window_of(game.pid)}
+        window, box = program.mini, None
+        if window is not None and window.isVisible():
+            box = list(screen.area_of(int(window.winId())))
+        current, style = program.game.current, program.overlay.style
+        result[name] = {"game": current and [current[0], Path(current[1]).name, current[2]], "box": box, "kind": style.kind,
+                        "place": str(style.place), "fps": round(program.stats._frames.fps), "active": program.game.active,
+                        "shy": program.overlay.shy, "editing": program.overlay.editing, "where": program.overlay.where,
+                        "takes_mouse": bool(box) and under((box[0] + box[2]) // 2, (box[1] + box[3]) // 2) == int(window.winId())}
         program.qt.primaryScreen().grabWindow(0).save(str(out / f"{name}.png"))
+        return box or [0, 0, 0, 0]
 
-    def cursor() -> list[int]:
-        info = screen.CURSORINFO()
-        info.cbSize = ctypes.sizeof(info)
-        user32.GetCursorInfo(ctypes.byref(info))
-        return [info.flags, info.ptScreenPos.x, info.ptScreenPos.y]
+    def middle(box: list[int]) -> tuple[int, int]:
+        return (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
 
     try:
         point(900, 700)
-        for _ in range(60):
-            wait(0.5)
-            if window_of(game.pid) and program.game.current:
-                break
-        result["brought"] = bring(window_of(game.pid))
-        wait(9)  # счётчику кадров нужно несколько секунд
+        wait(4)
         area = program.qt.primaryScreen().geometry()
         result["screen"] = [area.width(), area.height(), program.qt.primaryScreen().devicePixelRatio()]
-        state("in_game")
-        if "--short" in sys.argv:
-            return result
-        left, top, right, bottom = result["in_game"]["seen"].get("strip", [0, 0, 0, 0])
-        point((left + right) // 2, (top + bottom) // 2)
-        wait(0.8)
-        state("mouse_near")
+        at = middle(state("desktop"))
+        point(*at)
+        wait(0.3)
+        press(8)
+        press(16)
+        wait(1.2)  # за это время панель два раза возвращает себя на место
+        menu = program.tray._menu
+        result["menu"] = {"opened": menu.isVisible(), "whole": under(at[0] + 12, at[1] + 10) == int(menu.winId())}
+        program.qt.primaryScreen().grabWindow(0).save(str(out / "menu.png"))
         point(900, 700)
+        press(2)
+        press(4)
+        wait(0.4)
+        result["menu"]["closed"] = not menu.isVisible()
 
         program.app.open("settings", "mini")
         program.show()
@@ -145,25 +167,42 @@ def main() -> dict:
         result["opened"] = bring(int(program.window.winId()))
         wait(1.5)
         state("setting_up")
-        program.overlay.tune("spot", "bl")
-        wait(0.8)
-        state("moved")
-        program.overlay.setAuto(True)
-        program.app.open("dashboard", "")
-        wait(1.5)
-        state("elsewhere")
+        program.overlay.tune("look", "card")
+        wait(1)
+        state("card")
+        program.overlay.tune("look", "row")
         program.hide()
-        wait(0.5)
-        bring(window_of(game.pid))
-        wait(1.5)
-        state("back")
+        wait(0.8)
+        carry(middle(state("closed_settings")), (420, 260))
+        point(900, 700)
+        wait(0.8)
+        state("dragged")
+
+        game = disguise("GTA5.exe", str(HERE / "fake_game.py"))
+        launcher = disguise("PlayGTAV.exe", "-c", "import time; time.sleep(600)")
+        while launcher.pid < game.pid and len(children) < 200:  # номера раздаёт Windows, а нужен случай, когда лаунчер старше
+            launcher = disguise("PlayGTAV.exe", "-c", "import time; time.sleep(600)")
+        result["pids"] = {"game": game.pid, "launcher": launcher.pid}
+        for _ in range(60):
+            wait(0.5)
+            if window_of(game.pid) and program.game.current:
+                break
+        result["brought"] = bring(window_of(game.pid))
+        wait(9)  # счётчику кадров нужно несколько секунд
+        point(*middle(state("in_game")))
+        wait(0.8)
+        state("mouse_near")
+        point(900, 700)
+        program.overlay.setAuto(True)
+        wait(0.8)
+        state("auto")
         game.kill()
         for _ in range(30):
             wait(0.5)
             if not program.game.current and not program.game.active and not program.game._busy:
                 break
         wait(1)
-        state("closed")
+        state("closed_game")
     finally:
         program.finish()
     return result

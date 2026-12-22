@@ -1,162 +1,105 @@
 import QtQuick
 import "../components"
 
-// Мини-панель: как она выглядит в игре и что показывает.
+// Настройки мини-панели. Сама она в это время лежит на экране, и каждое изменение видно на ней.
 Item {
     id: tab
     readonly property int gap: Theme.gap
-    readonly property bool strip: Settings.miniGame === "strip"
-    readonly property string spot: Overlay.spot
-    // пока человек настраивает, полоска лежит на экране по-настоящему и меняется на глазах
     readonly property bool live: visible && Window.active
     onLiveChanged: Overlay.edit(live)
     Component.onDestruction: Overlay.edit(false)
 
-    // --- живой пример ------------------------------------------------------------------
     Card {
-        id: stage
-        anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: Math.max(150, tab.height - options.height - tab.gap)
-        padding: 0
+        id: left
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        width: (parent.width - tab.gap) / 2
+        padding: 12
+        Column {
+            id: where
+            anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6; top: parent.top }
+            OptionRow { icon: "picture-in-picture-2"; title: Tr.s.mini; text: Tr.s.strip_text
+                NeonSwitch { checked: Settings.miniVisible; label: Tr.s.mini; onToggled: App.toggleMini() } }
+            OptionRow { icon: "eye"; title: Tr.s.mini_when; enabled: Settings.miniVisible
+                Segmented {
+                    value: Settings.miniWhen
+                    options: [{ key: "always", text: Tr.s.mini_when_always }, { key: "game", text: Tr.s.mini_when_game }, { key: "desk", text: Tr.s.mini_when_desk }]
+                    onPicked: (key) => Settings.set("mini_when", key)
+                } }
+            OptionRow { icon: "sparkles"; title: Tr.s.strip_auto; text: Tr.s.strip_auto_text; enabled: Settings.miniVisible; divider: false
+                NeonSwitch { checked: Overlay.auto; label: Tr.s.strip_auto; onToggled: Overlay.setAuto(!Overlay.auto) } }
+        }
         Item {
-            anchors { fill: parent; margins: 1 }
-            clip: true
-            Rectangle {
-                anchors.fill: parent
-                radius: Theme.radius - 1
-                gradient: Gradient {
-                    GradientStop { position: 0; color: Theme.mix(Theme.bg, Theme.accent2, 0.34) }
-                    GradientStop { position: 0.55; color: Theme.mix(Theme.bg, Theme.accent, 0.20) }
-                    GradientStop { position: 0.56; color: Theme.mix(Theme.bg, Theme.accent, 0.07) }
-                    GradientStop { position: 1; color: Theme.mix(Theme.bg, Theme.accent2, 0.05) }
-                }
+            anchors { left: parent.left; right: parent.right; top: where.bottom; bottom: drag.top; leftMargin: 6; rightMargin: 6; topMargin: 12; bottomMargin: 12 }
+            ScreenMap {
+                anchors.centerIn: parent
+                width: parent.width
+                height: Math.min(parent.height, width * 9 / 16 + 14)
+                enabled: Settings.miniVisible
+                opacity: enabled ? 1 : 0.45
+                value: Overlay.spot
+                mark: Overlay.mark
+                onPicked: (spot) => Overlay.tune("spot", spot)
             }
-            Column {
-                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 20 }
-                spacing: 6
-                Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: Tr.s.strip_sample; color: Theme.alpha(Theme.text, 0.28); font.pixelSize: 13 }
-                Label {
-                    width: parent.width
-                    visible: Settings.miniVisible && tab.strip
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.WordWrap
-                    text: Game.gameName === "" ? Tr.s.strip_no_game
-                        : (tab.spot === "off" ? Tr.f("strip_hidden", { key: Settings.hotkeyStrip || "–" })
-                                              : Tr.f("strip_now", { name: Game.gameName, spot: Tr.s["spot_" + tab.spot].toLowerCase() }))
-                    color: Game.gameName === "" ? Theme.dim : Theme.ok
-                    font.pixelSize: 13
-                }
-            }
-            GameStrip {
-                sample: true
-                visible: Settings.miniVisible && tab.strip && tab.spot !== "off"
-                x: tab.spot.indexOf("l") >= 0 ? 10 : (tab.spot.indexOf("r") >= 0 ? parent.width - width - 10 : (parent.width - width) / 2)
-                y: tab.spot[0] === "b" ? parent.height - height - 10 : 10
-                width: implicitWidth
-                height: implicitHeight
-            }
+        }
+        Row {
+            id: drag
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 6; rightMargin: 6; bottomMargin: 4 }
+            spacing: 10
+            opacity: Settings.miniVisible ? 1 : 0.45
+            Icon { id: palm; anchors.verticalCenter: parent.verticalCenter; name: "hand"; size: 18; color: Theme.accent }
+            Label { width: parent.width - palm.width - parent.spacing; text: Tr.s.strip_drag; color: Theme.dim; font.pixelSize: 13; lineHeight: 1.15; wrapMode: Text.WordWrap; elide: Text.ElideNone }
         }
     }
-    Row {
-        id: options
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        // высоту задаёт та карточка, которой нужно больше места
-        height: Math.max(how.implicitHeight + 24, 2 * right.padding + looks.height + chips.implicitHeight + note.implicitHeight + 28)
-        spacing: tab.gap
-        Card {
-            id: left
-            width: (parent.width - tab.gap) / 2
-            height: options.height
-            padding: 12
-            Column {
-                id: how
-                anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
-                OptionRow { icon: "picture-in-picture-2"; title: Tr.s.mini; text: Tr.s.strip_text
-                    NeonSwitch { checked: Settings.miniVisible; label: Tr.s.mini; onToggled: App.toggleMini() } }
-                OptionRow { icon: "gamepad-2"; title: Tr.s.strip_in_game; enabled: Settings.miniVisible
-                    Segmented {
-                        value: Settings.miniGame
-                        options: [{ key: "strip", text: Tr.s.strip_kind_strip }, { key: "panel", text: Tr.s.strip_kind_panel }, { key: "off", text: Tr.s.strip_kind_off }]
-                        onPicked: (key) => Settings.set("mini_game", key)
-                    } }
-                OptionRow { icon: "gauge"; title: "FPS"; text: Tr.s["strip_fps_" + Settings.stripFps]; enabled: Settings.miniVisible && tab.strip
-                    Segmented {
-                        value: Settings.stripFps
-                        options: [{ key: "game", text: Tr.s.strip_game }, { key: "screen", text: Tr.s.strip_screen }, { key: "both", text: Tr.s.strip_both }]
-                        onPicked: (key) => Settings.set("strip_fps", key)
-                    } }
-                OptionRow { icon: "eye"; title: Tr.s.strip_panel_back; text: Tr.s.strip_panel_back_text; enabled: Settings.miniVisible; divider: false
-                    NeonSlider { width: 130; from: 0.35; to: 1; value: Settings.miniOpacity; onMoved: Settings.set("mini_opacity", value) } }
+    Card {
+        id: right
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+        width: left.width
+        padding: 12
+        enabled: Settings.miniVisible
+        opacity: enabled ? 1 : 0.45
+        Column {
+            id: looks
+            anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6; top: parent.top }
+            OptionRow { icon: "palette"; title: Tr.s.strip_shape
+                Segmented {
+                    value: Overlay.kind
+                    options: [{ key: "row", text: Tr.s.strip_row }, { key: "column", text: Tr.s.strip_column }, { key: "card", text: Tr.s.strip_card }]
+                    onPicked: (key) => Overlay.tune("look", key)
+                } }
+            OptionRow { icon: "move"; title: Tr.s.strip_size
+                NeonSlider { width: 190; from: 0.8; to: 1.8; stepSize: 0.05; value: Overlay.zoom; onMoved: Overlay.tune("scale", value) } }
+            OptionRow { icon: "layers"; title: Tr.s.strip_back; text: Tr.s.strip_back_text
+                NeonSlider { width: 190; from: 0; to: 1; value: Overlay.back; onMoved: Overlay.tune("back", value) } }
+            OptionRow { icon: "gauge"; title: "FPS"; text: Tr.s["strip_fps_" + Settings.stripFps]; divider: false
+                Segmented {
+                    value: Settings.stripFps
+                    options: [{ key: "game", text: Tr.s.strip_game }, { key: "screen", text: Tr.s.strip_screen }, { key: "both", text: Tr.s.strip_both }]
+                    onPicked: (key) => Settings.set("strip_fps", key)
+                } }
+        }
+        Label { id: what; anchors { left: parent.left; top: looks.bottom; leftMargin: 6; topMargin: 8 } text: Tr.s.strip_shown; font.weight: Font.Medium }
+        Flow {
+            id: chips
+            anchors { left: parent.left; right: parent.right; top: what.bottom; leftMargin: 6; rightMargin: 6; topMargin: 10 }
+            spacing: 7
+            Repeater {
+                model: ["fps", "low", "ping", "gpu", "vram", "cpu", "ram", "net", "clock"]
+                Chip {
+                    required property string modelData
+                    selectable: true
+                    text: Tr.s["strip_item_" + modelData]
+                    selected: Settings.stripItems.indexOf(modelData) >= 0
+                    onClicked: Overlay.toggleItem(modelData)
+                }
             }
         }
-        Card {
-            id: right
-            width: left.width
-            height: options.height
-            enabled: Settings.miniVisible && tab.strip
-            opacity: enabled ? 1 : 0.45
-            SpotPicker { id: spots; anchors { left: parent.left; top: parent.top } width: Math.min(208, Math.round(right.width * 0.4)); height: looks.height; value: tab.spot; onPicked: (spot) => Overlay.tune("spot", spot) }
-            Column {
-                id: looks
-                readonly property real names: Math.max(shape.implicitWidth, size.implicitWidth, fill.implicitWidth)
-                anchors { left: spots.right; leftMargin: 18; right: parent.right; top: parent.top }
-                height: 142  // одна и та же в обоих режимах, чтобы страница не прыгала
-                spacing: 6
-                Segmented {
-                    value: Overlay.auto
-                    options: [{ key: true, icon: "sparkles", text: Tr.s.strip_auto }, { key: false, icon: "sliders-horizontal", text: Tr.s.strip_hand }]
-                    onPicked: (key) => Overlay.setAuto(key)
-                }
-                Label {
-                    visible: Overlay.auto
-                    width: parent.width
-                    topPadding: 4
-                    text: Tr.s.strip_auto_text
-                    color: Theme.dim
-                    font.pixelSize: 13
-                    lineHeight: 1.15
-                    wrapMode: Text.WordWrap
-                    elide: Text.ElideNone
-                }
-                Row {
-                    visible: !Overlay.auto
-                    spacing: 10
-                    Label { id: shape; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_shape; color: Theme.dim; font.pixelSize: 13 }
-                    Segmented {
-                        value: Overlay.column
-                        options: [{ key: false, text: Tr.s.strip_row }, { key: true, text: Tr.s.strip_column }]
-                        onPicked: (key) => Overlay.tune("column", key)
-                    }
-                }
-                Row {
-                    visible: !Overlay.auto
-                    spacing: 10
-                    Label { id: size; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_size; color: Theme.dim; font.pixelSize: 13 }
-                    NeonSlider { width: looks.width - looks.names - 10; from: 0.8; to: 1.8; stepSize: 0.05; value: Overlay.zoom; onMoved: Overlay.tune("scale", value) }
-                }
-                Row {
-                    visible: !Overlay.auto
-                    spacing: 10
-                    Label { id: fill; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_back; color: Theme.dim; font.pixelSize: 13 }
-                    NeonSlider { width: looks.width - looks.names - 10; from: 0; to: 1; value: Overlay.back; onMoved: Overlay.tune("back", value) }
-                }
-            }
-            Flow {
-                id: chips
-                anchors { left: parent.left; right: parent.right; top: looks.bottom; topMargin: 14 }
-                spacing: 7
-                Repeater {
-                    model: ["fps", "low", "ping", "gpu", "vram", "cpu", "ram", "net", "clock"]
-                    Chip {
-                        required property string modelData
-                        selectable: true
-                        text: Tr.s["strip_item_" + modelData]
-                        selected: Settings.stripItems.indexOf(modelData) >= 0
-                        onClicked: Overlay.toggleItem(modelData)
-                    }
-                }
-            }
-            Label { id: note; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } text: Tr.f("strip_note", { key: Settings.hotkeyStrip || "–" }); color: Theme.faint; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone }
+        Label {
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 6; rightMargin: 6; bottomMargin: 4 }
+            text: Tr.f("strip_note", { key: Settings.hotkeyStrip || "–" })
+            color: Theme.faint
+            font.pixelSize: 12
+            wrapMode: Text.WordWrap
+            elide: Text.ElideNone
         }
     }
 }

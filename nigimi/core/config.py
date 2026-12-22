@@ -39,15 +39,14 @@ DEFAULTS: dict[str, Any] = {
     "games_ignored": [],
     "background": {},
     "mini_visible": False,
-    "mini_pos": None,
-    "mini_opacity": 0.92,
-    "mini_game": "strip",
+    "mini_when": "always",
+    "mini_look": "row",
     "strip_auto": True,
-    "strip_spot": "",
+    "strip_spot": "t",
     "strip_spots": {},
+    "strip_screen": "",
     "strip_items": ["fps", "low", "ping", "gpu", "cpu", "ram"],
     "strip_fps": "both",
-    "strip_column": False,
     "strip_scale": 1.0,
     "strip_back": 0.6,
     "box": True,
@@ -55,6 +54,17 @@ DEFAULTS: dict[str, Any] = {
     "welcome_done": False,
     "tray_told": False,
 }
+
+
+def upgrade(stored: dict[str, Any]) -> dict[str, Any]:
+    """До 3.1.0-beta.3 панель на рабочем столе и полоска в игре настраивались отдельно. Теперь это одно и то же."""
+    kind = stored.get("mini_game")
+    if kind is None or "mini_look" in stored:
+        return stored
+    fresh = {"mini_look": "column" if stored.get("strip_column") else "row", "mini_when": "desk" if kind == "off" else "always"}
+    if kind == "panel":
+        fresh |= {"mini_look": "card", "strip_auto": False, "strip_back": stored.get("mini_opacity", 0.92)}
+    return {**stored, **fresh}
 
 
 class Config:
@@ -74,15 +84,13 @@ class Config:
             stored = {}
             self._keep_broken()
         if isinstance(stored, dict):
-            for key, value in stored.items():
+            for key, value in upgrade(stored).items():
                 if key in DEFAULTS and self._fits(key, value):
                     self._data[key] = value
 
     @staticmethod
     def _fits(key: str, value: Any) -> bool:
         base = DEFAULTS[key]
-        if key == "mini_pos":
-            return value is None or (isinstance(value, list) and len(value) == 2)
         if isinstance(base, float):
             return isinstance(value, (int, float)) and not isinstance(value, bool)
         return type(value) is type(base)

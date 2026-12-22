@@ -21,7 +21,7 @@ Item {
         x: {
             var wanted = (root.width - width) / 2
             var win = root.Window.window
-            if (!win) return wanted
+            if (!win || !root.shown) return wanted  // до показа элемент ещё могли передвинуть
             var left = root.mapToItem(null, wanted, 0).x
             return wanted - Math.max(0, left + width - win.width + 10) + Math.max(0, 10 - left)
         }

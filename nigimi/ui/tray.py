@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Qt
-from PySide6.QtGui import QAction, QIcon, QPixmap
+from PySide6.QtGui import QAction, QCursor, QIcon, QPixmap
 from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 
 from ..core.i18n import tr
@@ -29,7 +29,7 @@ def state_icon(state: str) -> QIcon:
 
 
 class Tray(QObject):
-    def __init__(self, app, game, net, on_open, parent: QObject | None = None) -> None:
+    def __init__(self, app, game, net, on_open, on_tune, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._app, self._game, self._net = app, game, net
         self._icons = {state: state_icon(state) for state in TONES}
@@ -42,6 +42,7 @@ class Tray(QObject):
         self._actions: dict[str, QAction] = {}
         for key, icon, job in (("tray_open", "app-window", on_open), ("tray_game", "swords", game.toggle),
                                ("tray_mini", "picture-in-picture-2", app.toggleMini),
+                               ("tray_look", "sliders-horizontal", on_tune),
                                ("tray_free", "shield-off", net.clearAll), ("", "", None),
                                ("tray_quit", "power", app.quit)):
             if not key:
@@ -67,6 +68,11 @@ class Tray(QObject):
             action.setText(tr(key))
         self._actions["tray_game"].setText(tr("tray_game_off") if self._game.active else tr("tray_game"))
         self._actions["tray_free"].setEnabled(self._net.ruleCount > 0)
+
+    def pop(self) -> None:
+        """То же меню у стрелки мыши: его открывает правый щелчок по мини-панели."""
+        self._menu.popup(QCursor.pos())
+        self._menu.activateWindow()  # иначе щелчок мимо меню его не закроет
 
     def show(self, on: bool) -> None:
         self._tray.setVisible(on)

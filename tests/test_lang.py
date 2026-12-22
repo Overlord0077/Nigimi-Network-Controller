@@ -63,7 +63,7 @@ def test_built_names_exist(monkeypatch):
                                                    "vpn") for tail in ("", "_text")]
     wanted += [f"link_by_{kind}" for kind in (adapter.CABLE, adapter.WIFI, adapter.VPN, adapter.MOBILE, adapter.OTHER)]
     wanted += [f"strip_item_{key}" for key in overlay.ITEMS] + [f"strip_fps_{way}" for way in ("game", "screen", "both")]
-    wanted += [f"spot_{spot}" for spot in overlay.SPOTS]
+    wanted += [f"spot_{spot}" for spot in overlay.SPOTS] + [f"mini_when_{when}" for when in overlay.WHEN]
     wanted += [f"pf_{row.key}{tail}" for p in profiles.PROFILES for row in p.rows for tail in ("", "_text")]
     wanted += [name for names in words.LEVELS.values() for name in names]
     wanted += [f"chk_{key}" for key in check.ICONS]

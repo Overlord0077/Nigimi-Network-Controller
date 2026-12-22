@@ -19,8 +19,8 @@ APP_ID = "Overlord0077.Nigimi"
 SMALLEST = 1120, 660  # меньше окно не бывает, так же в Main.qml
 HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free", "strip": "hotkey_strip",
            "lag": "hotkey_lag"}
-# эти настройки меняют то, что лежит поверх экрана
-LOOKS = {"mini_visible", "mini_game", "strip_auto", "strip_spot", "strip_spots", "strip_items", "strip_fps", "strip_column",
+# эти настройки меняют мини-панель поверх экрана
+LOOKS = {"mini_visible", "mini_when", "mini_look", "strip_auto", "strip_spot", "strip_spots", "strip_items", "strip_fps",
          "strip_scale", "strip_back"}
 
 
@@ -114,12 +114,11 @@ class Program:
         self.engine = None
         self.window = None
         self.mini = None
-        self.strip = None
         self.hud = None
         self.hotkeys = None
         self.bells = None
         self._closing = False
-        self.tray = Tray(self.app, self.game, self.net, self.show)
+        self.tray = Tray(self.app, self.game, self.net, self.show, self._tune_mini)
         self._connect()
 
     def _connect(self) -> None:
@@ -256,54 +255,33 @@ class Program:
     def _toggle_mini(self) -> None:
         on = not self.config["mini_visible"]
         self.settings.change("mini_visible", on)
-        if on and self.mini is not None and not self.mini.isVisible():
+        if on and not self.overlay.shown:
             self.app.toast.emit("info", tr("mini_waits"))
 
+    def _tune_mini(self) -> None:
+        self.app.open("settings", "mini")
+        self.show()
+
     def _look(self) -> None:
-        """Поверх игры лежит тонкая полоска, поверх рабочего стола мини-панель."""
-        mode = self.overlay.mode
+        """Мини-панель одна и та же на рабочем столе, в игре и в настройках."""
+        shown = self.overlay.shown
         self.stats.see(self.overlay.playing, self.overlay.hertz)
-        self.stats.watch("mini", bool(mode))
-        self._mini(mode == "panel")
-        if mode == "strip" and self.strip is None:
-            self.strip = self._load("Strip.qml")
-            self.strip.widthChanged.connect(self._put_strip)
-            self.strip.heightChanged.connect(self._put_strip)
-        if self.strip is not None and self.strip.isVisible() != (mode == "strip"):
-            self.strip.setVisible(mode == "strip")
-        self._put_strip()
+        self.stats.watch("mini", shown)
+        if shown and self.mini is None:
+            self.mini = self._load("Mini.qml")
+            self.mini.widthChanged.connect(self._put_mini)
+            self.mini.heightChanged.connect(self._put_mini)
+            self.mini.dropped.connect(lambda: self.overlay.settle(int(self.mini.winId())))
+            self.mini.asked.connect(self.tray.pop)
+        self._put_mini()
+        if self.mini is not None and self.mini.isVisible() != shown:
+            self.mini.setVisible(shown)
+            self._put_mini()
 
-    def _put_strip(self, *_size) -> None:
-        """Держит полоску на месте: сменился размер, значит и угол теперь в другой точке."""
-        if self.strip is not None and self.overlay.mode == "strip":
-            self.overlay.place(int(self.strip.winId()))
-
-    def _covers_us(self) -> bool:
-        """Мини-панель легла бы на открытое окно Nigimi и закрыла его кнопки."""
-        window = self.window
-        return (window is not None and window.isVisible() and window.isActive()
-                and self.mini.frameGeometry().intersects(window.frameGeometry()))
-
-    def _mini(self, on: bool) -> None:
-        from PySide6.QtCore import Qt
-
-        if on and self.mini is None:
-            self.mini = self._load("MiniPanel.qml")
-            self.mini.placed.connect(lambda x, y: self.config.__setitem__("mini_pos", [x, y]))
-            area = self.qt.primaryScreen().availableGeometry()
-            place = self.config["mini_pos"]
-            seen = place and any(s.availableGeometry().contains(place[0] + 40, place[1] + 40) for s in self.qt.screens())
-            if not seen:
-                place = [area.right() - self.mini.width() - 8, area.top() + 8]
-            self.mini.setPosition(int(place[0]), int(place[1]))
-        if self.mini is not None:
-            on = on and not self._covers_us()
-            # в игре мышь проходит сквозь панель, а на рабочем столе её по-прежнему таскают
-            through = Qt.WindowType.WindowTransparentForInput
-            if bool(self.mini.flags() & through) != self.overlay.playing:
-                self.mini.setFlag(through, self.overlay.playing)
-            if self.mini.isVisible() != on:
-                self.mini.setVisible(on)
+    def _put_mini(self, *_size) -> None:
+        """Держит панель на месте: сменился размер, значит и угол теперь в другой точке."""
+        if self.mini is not None and self.overlay.shown and not self.overlay.held:
+            self.overlay.place(int(self.mini.winId()))
 
     def _hud(self, icon: str, text: str, tone: str) -> None:
         """Короткая надпись поверх экрана: ответ на горячую клавишу, когда окна не видно."""
@@ -368,19 +346,15 @@ class Program:
             self.net.clearAll()
             self._hud("shield-off", tr("net_all_cleared"), "#1fe0ff")
         elif name == "strip":
-            self._move_strip()
+            self._move_mini()
         elif name == "lag":
             self.lag.ask()
 
-    def _move_strip(self) -> None:
-        """Мышь сквозь полоску проходит, поэтому переставляют её клавишей."""
+    def _move_mini(self) -> None:
+        """В игре мышь проходит сквозь панель, поэтому там её переставляют клавишей."""
         if not self.config["mini_visible"]:
             self.settings.change("mini_visible", True)
-            return
-        if not self.overlay.playing or self.config["mini_game"] != "strip":
-            self.settings.change("mini_visible", False)
-            return
-        if self.overlay.move_on() == "off":
+        elif self.overlay.move_on() == "off":
             self._hud("eye-off", tr("strip_hidden", key=self.config["hotkey_strip"]), "#9aa5c4")
 
     # --- выход ----------------------------------------------------------------------------
@@ -388,7 +362,7 @@ class Program:
     def quit(self) -> None:
         if self._closing:
             return
-        for window in (self.window, self.mini, self.strip, self.hud):
+        for window in (self.window, self.mini, self.hud):
             if window is not None:
                 window.hide()
         self.close()
@@ -415,7 +389,7 @@ class Program:
         if self.engine is not None:
             import shiboken6
 
-            self.window = self.mini = self.strip = self.hud = None
+            self.window = self.mini = self.hud = None
             shiboken6.delete(self.engine)
             self.engine = None
 

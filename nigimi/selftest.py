@@ -166,33 +166,35 @@ def run(folder: str) -> int:
         program.window.grabWindow().save(str(out / "link-done.png"))
         return {"state": program.link._state, "hops": program.link._hops.rows()}
 
-    def strip() -> dict:
-        """Полоска: размер по цифрам, поверх всех, а мышь проходит насквозь."""
-        import ctypes
+    def mini() -> dict:
+        """Мини-панель: каждый вид по своим цифрам, поверх всех и на своём месте. Мышью её можно взять."""
         from ctypes import wintypes as w
 
         from .system import screen
 
-        window = program._load("Strip.qml")
-        window.setVisible(True)
+        program.settings.change("mini_visible", True)
         wait(1.5)
-        window.grabWindow().save(str(out / "strip.png"))
-        handle = int(window.winId())
-        area = screen.monitors()[0]
-        size = screen.size_of(handle)
-        screen.pin(handle, *screen.corner("t", area, size, 8))
-        wait(0.3)
-        place = w.RECT()
-        winapi.user32.GetWindowRect(w.HWND(handle), ctypes.byref(place))
+        _need(program.mini is not None and program.mini.isVisible(), "мини-панель не показалась")
+        handle, area, result = int(program.mini.winId()), program.overlay._monitor.desk, {}
         winapi.user32.WindowFromPoint.argtypes = [w.POINT]
         winapi.user32.WindowFromPoint.restype = w.HWND
-        under = winapi.user32.WindowFromPoint(w.POINT((place.left + place.right) // 2, (place.top + place.bottom) // 2))
+        for look in ("row", "column", "card"):
+            program.overlay.tune("look", look)
+            wait(0.8)
+            program.mini.grabWindow().save(str(out / f"mini-{look}.png"))
+            place = screen.area_of(handle)
+            result[look] = size = screen.size_of(handle)
+            _need(place.top == area.top + 4 and abs(place.left + place.right - area.left - area.right) <= 2, f"место {place}")
+            _need(min(size) > 20, f"размер {size}")
+            under = winapi.user32.WindowFromPoint(w.POINT((place.left + place.right) // 2, (place.top + place.bottom) // 2))
+            _need(under == handle, "мышью панель не взять")
         style = winapi.user32.GetWindowLongW(w.HWND(handle), -20)
-        window.setVisible(False)
-        _need(under != handle, "полоска перехватывает мышь")
-        _need(style & 0x20 and style & 0x8, f"стиль окна {style:#x}: не прозрачно для мыши или не поверх всех")
-        _need(place.top == area.top + 8 and abs(place.left + place.right - area.left - area.right) <= 2, f"место {place.left}, {place.top}")
-        return {"size": size, "style": hex(style & 0xFFFFFFFF)}
+        _need(style & 0x8, f"стиль окна {style:#x}: не поверх всех")
+        program.overlay.setAuto(True)
+        program.settings.change("mini_visible", False)
+        wait(0.3)
+        _need(not program.mini.isVisible(), "мини-панель не спряталась")
+        return result
 
     def game() -> dict:
         from .system import power
@@ -238,19 +240,14 @@ def run(folder: str) -> int:
         _need(program.window.size() == size, f"размер не вернулся: {size} -> {program.window.size()}")
         return {"area": str(area), "maximized": str(full)}
 
-    def mini() -> str:
-        program.hide()  # открытому главному окну мини-панель уступает место
-        program.settings.change("mini_visible", True)
-        wait(1.5)
-        _need(program.mini is not None and program.mini.isVisible(), "мини-панель не показалась")
-        program.mini.grabWindow().save(str(out / "mini.png"))
-        program.settings.change("mini_visible", False)
+    def hud() -> str:
+        program.hide()  # пока окно открыто, надпись не нужна
         program._key("free")
         wait(0.6)
         program.hud.grabWindow().save(str(out / "hud.png"))
         return "ok"
 
-    for job in (window, pages, frames, live, resize, game, checkup, link, strip, mini, cost):
+    for job in (window, pages, frames, live, resize, game, checkup, link, mini, hud, cost):
         report.check(job.__name__, job)
     report.data["qml_warnings"] = warnings
     report.data["key_errors"] = program.app._key_errors
