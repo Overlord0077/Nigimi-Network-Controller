@@ -201,6 +201,7 @@ def main(address: str) -> int:
     if not key:
         return 2
     log.setup("engine")
+    LOG.info("Помощник запущен, версия %s", __version__)
     conn = Client(address, authkey=key)
     Engine(conn).run()
     return 0
