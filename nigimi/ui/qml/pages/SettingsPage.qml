@@ -116,11 +116,11 @@ Item {
                         id: keyList
                         anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
                         OptionRow { icon: "keyboard"; title: Tr.s.key_show; text: App.keyErrors.show || ""
-                            KeyField { value: Settings.hotkeyShow; error: App.keyErrors.show || ""; onPicked: (v) => Settings.set("hotkey_show", v) } }
+                            KeyField { width: page.width < 900 ? 164 : 190; value: Settings.hotkeyShow; error: App.keyErrors.show || ""; onPicked: (v) => Settings.set("hotkey_show", v) } }
                         OptionRow { icon: "swords"; title: Tr.s.key_game; text: App.keyErrors.game || ""
-                            KeyField { value: Settings.hotkeyGame; error: App.keyErrors.game || ""; onPicked: (v) => Settings.set("hotkey_game", v) } }
+                            KeyField { width: page.width < 900 ? 164 : 190; value: Settings.hotkeyGame; error: App.keyErrors.game || ""; onPicked: (v) => Settings.set("hotkey_game", v) } }
                         OptionRow { icon: "shield-off"; title: Tr.s.key_free; text: App.keyErrors.free || ""; divider: false
-                            KeyField { value: Settings.hotkeyFree; error: App.keyErrors.free || ""; onPicked: (v) => Settings.set("hotkey_free", v) } }
+                            KeyField { width: page.width < 900 ? 164 : 190; value: Settings.hotkeyFree; error: App.keyErrors.free || ""; onPicked: (v) => Settings.set("hotkey_free", v) } }
                     }
                 }
             }

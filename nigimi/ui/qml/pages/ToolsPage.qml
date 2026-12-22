@@ -51,8 +51,8 @@ Item {
                 Column {
                     anchors { left: box.right; leftMargin: 14; right: parent.right; verticalCenter: parent.verticalCenter }
                     spacing: 3
-                    Label { width: parent.width; text: Tr.s["tool_" + tool.key]; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2; lineHeight: 1.0 }
-                    Label { width: parent.width; text: Tr.s["tool_" + tool.key + "_text"]; font.pixelSize: 12; color: Theme.dim; wrapMode: Text.WordWrap; maximumLineCount: 3; lineHeight: 1.12 }
+                    Label { width: parent.width; text: Tr.s["tool_" + tool.key]; id: toolName; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; maximumLineCount: 2; lineHeight: 1.0 }
+                    Label { width: parent.width; text: Tr.s["tool_" + tool.key + "_text"]; font.pixelSize: 12; color: Theme.dim; wrapMode: Text.WordWrap; maximumLineCount: toolName.lineCount > 1 || tool.height < 92 ? 2 : 3; lineHeight: 1.12 }
                 }
                 MouseArea { anchors.fill: parent; anchors.margins: -14; cursorShape: Qt.PointingHandCursor; onClicked: tool.go() }
             }
@@ -124,7 +124,9 @@ Item {
         }
         Label { id: sumText; anchors { left: parent.left; top: sum.bottom; topMargin: 2 } text: Cleanup.busy === "scan" ? Tr.s.clean_scanning : Tr.s.clean_can; color: Theme.dim; font.pixelSize: 13 }
         Column {
+            id: list
             anchors { left: parent.left; right: parent.right; top: sumText.bottom; topMargin: 14 }
+            readonly property real rowH: Math.max(33, Math.min(47, (foot.y - y - 8) / 7))
             Repeater {
                 model: Cleanup.items
                 Item {
@@ -136,7 +138,7 @@ Item {
                     required property bool checked
                     required property string mode
                     width: parent.width
-                    height: 47
+                    height: list.rowH
                     opacity: files > 0 || mode === "scan" ? 1 : 0.55
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: Tr.s["clean_" + key]
@@ -171,9 +173,10 @@ Item {
             }
         }
         Column {
+            id: foot
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
             spacing: 12
-            Label { width: parent.width; text: Tr.s.clean_note; font.pixelSize: 12; color: Theme.faint; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.15 }
+            Label { width: parent.width; visible: page.height > 620; text: Tr.s.clean_note; font.pixelSize: 12; color: Theme.faint; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.15 }
             NeonButton {
                 width: parent.width
                 kind: "solid"
