@@ -1,0 +1,15 @@
+{
+  "decimal_point": ",",
+  "u_b": "Б", "u_kb": "КБ", "u_mb": "МБ", "u_gb": "ГБ", "u_per_s": "/с", "u_ms": "мс",
+  "ok": "Готово", "cancel": "Отмена", "mini": "Мини-панель", "minimize": "Свернуть", "to_tray": "Убрать в трей",
+  "update_chip": "Вышла версия {v}",
+  "nav_dashboard": "Панель", "nav_game": "Игровой режим", "nav_network": "Сеть", "nav_tweaks": "Твики",
+  "nav_tools": "Утилиты", "nav_dns": "DNS", "nav_rollback": "Откат", "nav_settings": "Настройки",
+  "core_on": "В БОЮ", "core_off": "В БОЙ", "core_busy": "МИНУТУ", "core_manual": "Включён вручную",
+  "core_hint": "Игровой режим",
+  "dash_bench": "Замерить эффект", "dash_reset": "Снять ограничения", "dash_rules": "Под контролем",
+  "dash_add": "Добавить", "dash_free": "Сеть свободна: никто не заглушён и не ограничен",
+  "cpu": "Процессор", "gpu": "Видеокарта", "ram": "Память", "ping": "Пинг",
+  "gpu_temp": "{t} °C", "ram_of": "{used} из {total} ГБ", "jitter": "Скачки: {v} мс", "loss": "Потери: {v}%",
+  "down": "Загрузка", "up": "Отдача", "muted": "Без сети"
+}

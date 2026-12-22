@@ -44,7 +44,7 @@ Window {
         property real time: Clock.time
         property size size: Qt.size(width, height)
         property real power: Game.active ? 1 : 0
-        property vector2d focus: Qt.vector2d(side.width + (width - side.width) * 0.26, height * 0.40)
+        property vector2d origin: Qt.vector2d(side.width + (width - side.width) * 0.26, height * 0.40)
         property color colorA: Theme.accent
         property color colorB: Theme.accent2
         property color base: Theme.bg

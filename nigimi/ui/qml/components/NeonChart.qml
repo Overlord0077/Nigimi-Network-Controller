@@ -12,7 +12,7 @@ Item {
     property bool grid: true
     property real minTop: 1
     property real lineWidth: 1.8
-    property real top: minTop
+    property real ceiling: minTop
     property int points: 60
     clip: true
 
@@ -29,7 +29,7 @@ Item {
         var out = []
         var x0 = width - (n - 1) * step + step
         for (var i = 0; i < n; i++) {
-            var y = height - 2 - Math.min(1, Math.max(0, vals[i] / top)) * (height - 8)
+            var y = height - 2 - Math.min(1, Math.max(0, vals[i] / ceiling)) * (height - 8)
             out.push(Qt.point(x0 + i * step, y))
         }
         if (closed) {
@@ -43,7 +43,7 @@ Item {
     property var areaA: []
     property var lineB: []
     function refresh() {
-        top = peak()
+        ceiling = peak()
         lineA = build(valuesA, false)
         areaA = build(valuesA, true)
         lineB = dual ? build(valuesB, false) : []
