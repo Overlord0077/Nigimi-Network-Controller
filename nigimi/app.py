@@ -5,7 +5,6 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
-import time
 from pathlib import Path
 
 from . import __version__
@@ -21,14 +20,16 @@ HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free"}
 
 def run(args: list[str]) -> int:
     log.setup("nigimi")
-    if "--quit" in args:
-        return quit_running()
-    if "--uninstall" in args:
-        return uninstall("--restore" in args)
-    if "--selftest" in args:
-        from .selftest import run as selftest
+    if "--quit" in args or "--uninstall" in args or "--after-install" in args:
+        from . import maintenance
 
-        return selftest(args[args.index("--selftest") + 1])
+        if "--uninstall" in args:
+            return maintenance.uninstall("--restore" in args)
+        return maintenance.after_install("--autostart" in args) if "--after-install" in args else maintenance.quit_running()
+    if "--selftest" in args:
+        from . import selftest
+
+        return selftest.run(args[args.index("--selftest") + 1])
     if winapi.WINDOWS:
         from .system import single
 
@@ -44,41 +45,6 @@ def run(args: list[str]) -> int:
             return 1
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(ctypes.c_wchar_p(APP_ID))
     return Program(args).run()
-
-
-def quit_running(wait: float = 25) -> int:
-    """Просит работающую программу закрыться и ждёт. Нужно установщику."""
-    from .system import single
-
-    if not single.ring(single.QUIT):
-        return 0
-    until = time.monotonic() + wait
-    while time.monotonic() < until:
-        if not single.exists(single.SHOW):
-            return 0
-        time.sleep(0.25)
-    return 1
-
-
-def uninstall(restore: bool) -> int:
-    """Перед удалением программы: закрыть её, убрать автозапуск, вернуть настройки Windows."""
-    from .core.config import Config
-    from .core.journal import Journal
-    from .system import autostart, power
-    from .ui.bridge.system import undo_entry, undo_everything
-
-    quit_running()
-    i18n.use(Config()["language"])
-    failed = 0
-    if restore:
-        failed = undo_everything(Journal(), undo_entry)
-    for job in (autostart.disable, power.remove_ours):
-        try:
-            job()
-        except OSError:
-            LOG.exception("Уборка перед удалением: %s", job.__name__)
-            failed += 1
-    return min(failed, 100)
 
 
 class Program:
@@ -176,7 +142,6 @@ class Program:
                                           single.QUIT: lambda: self.jobs.ui(self.quit)})
             self.hotkeys = hotkeys.Hotkeys(lambda name: self.jobs.ui(lambda: self._key(name)))
             self._set_keys()
-            self.jobs.run(autostart.forget_old_version)
             self.jobs.run(autostart.enabled, lambda on: self.settings.change("autostart", on))
         self.app.auto_update(self.config["check_updates"])
         if self.config["mini_visible"]:
