@@ -150,7 +150,10 @@ class Engine:
     def _tick(self) -> None:
         last = time.monotonic()
         while self._alive:
-            time.sleep(1.0)
+            time.sleep(0.88)
+            if self._watching:
+                self._trace.flush()
+            time.sleep(0.12)
             now = time.monotonic()
             span, last = now - last, now
             if not self._watching:

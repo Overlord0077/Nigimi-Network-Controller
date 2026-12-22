@@ -168,6 +168,8 @@ def test_limit_applies_to_running_download(client, curls, report, down):
     speeds = [app["down"] for event in client.events if event.get("ev") == "rates"
               for app in event["apps"] if app["path"].lower() == limited.lower()]
     thread.join()
+    rates = [event for event in client.events if event.get("ev") == "rates"]
+    report(f"сообщений {len(rates)}, событий {[r['events'] for r in rates]}, скорости {speeds}")
     mean = sum(speeds) / len(speeds)
     report(f"лимит на ходу: {rate / KB:.0f} КБ/с, счётчик Windows показал {mean / KB:.0f} КБ/с")
     assert rate * 0.6 < mean < rate * 1.2
@@ -211,45 +213,13 @@ def test_driver_leaves_with_limit(client, curls):
 
 def test_speed_counter(client, curls, report):
     limited, _ = curls
-    raw = {}
-    trace = etw.NetTrace()
-    original = trace._on_event
-
-    def spy(record):
-        head = ctypes.string_at(record, 112)
-        number = head[40] | head[41] << 8
-        raw[number] = raw.get(number, 0) + 1
-        if number in (10, 11) and "body" not in raw:
-            raw["body"] = ctypes.string_at(int.from_bytes(head[96:104], "little"), 28).hex(), os.getpid()
-        original(record)
-
-    trace._on_event = spy
-    trace.start()
-    fetch(limited, BIG, 30)
-    time.sleep(2.5)
-    report(f"сырые события: {raw}, поток жив: {trace.running}, накоплено: {trace.take()}")
-    trace.stop()
-    from nigimi.net.limiter import PidPaths
-    second = etw.NetTrace(PidPaths().full)
-    second.start()
-    for _ in range(4):
-        fetch(limited, BIG, 30)
-        time.sleep(1)
-        report(f"второй счётчик: событий {second.seen}, накоплено {second.take()}")
-    second.stop()
     client.watch(True)
-    time.sleep(1.5)
-    got = fetch(limited, BIG, 30)[0]
-    time.sleep(2)
-    seen = sum(app["down"] for event in client.events if event.get("ev") == "rates"
-               for app in event["apps"] if app["path"].lower() == limited.lower())
-    rates = [event for event in client.events if event.get("ev") == "rates"]
-    for event in rates:
-        busy = [app for app in event["apps"] if app["down"] or app["up"] or "limited" in app["name"]]
-        report(f"в сообщении: {busy}, событий {event['events']}")
-    journal = paths.user_dir() / "logs" / "engine.log"
-    report("журнал: " + (journal.read_text(encoding="utf-8") if journal.exists() else "пусто"))
-    done = subprocess.run([curls[1], "-s", "-L", "-o", "NUL", "-w", "%{size_download}", BIG], capture_output=True, text=True)
+    time.sleep(1.2)
+    done = subprocess.run([limited, "-s", "-L", "-o", "NUL", "--limit-rate", "3M", "-w", "%{size_download}", BIG],
+                          capture_output=True, text=True)
     size = float(done.stdout)
-    report(f"счётчик скорости: файл {size / 1e6:.1f} МБ, насчитано {seen / 1e6:.1f} МБ, скорость {got / 1e6:.1f} МБ/с")
-    assert size * 0.9 < seen < size * 1.25
+    time.sleep(2)
+    speeds = [app["down"] for event in client.events if event.get("ev") == "rates"
+              for app in event["apps"] if app["path"].lower() == limited.lower()]
+    report(f"счётчик скорости: файл {size / 1e6:.1f} МБ, насчитано {sum(speeds) / 1e6:.1f} МБ, по секундам {speeds}")
+    assert size * 0.9 < sum(speeds) < size * 1.25
