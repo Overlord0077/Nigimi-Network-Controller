@@ -28,4 +28,11 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: python tools/fetch_bin.py
-      - run: python -m pytest -q --durations=8 -s tests
+      - name: Тесты
+        shell: pwsh
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          # [только: выражение] в описании коммита запускает часть проверок
+          $only = if ($env:MESSAGE -match '\[только: ([^\]]+)\]') { @('-k', $Matches[1]) } else { @() }
+          python -m pytest -q --durations=8 -s tests @only
