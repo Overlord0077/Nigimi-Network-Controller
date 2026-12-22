@@ -8,7 +8,7 @@ layout(std140, binding = 0) uniform buf {
     float time;
     vec2 size;
     float power;
-    vec2 focus;
+    vec2 origin;
     vec4 colorA;
     vec4 colorB;
     vec4 base;
@@ -42,7 +42,7 @@ float sparks(vec2 uv, float cell, float speed, float t) {
 
 void main() {
     vec2 uv = qt_TexCoord0 * size;
-    vec2 q = (uv - focus) / size.y;
+    vec2 q = (uv - origin) / size.y;
     float t = time * 0.035;
 
     vec3 c = base.rgb;
@@ -50,9 +50,9 @@ void main() {
     float n2 = fbm(vec2(q.x * 1.1 - t * 0.7 + 4.0, q.y * 1.7 + t * 0.5 + n1 * 0.9));
     float veil = smoothstep(0.42, 0.95, n2 + 0.18 * n1);
     float dist = length(q * vec2(0.75, 1.0));
-    c += colorB.rgb * veil * (0.070 + 0.050 * power) * smoothstep(1.35, 0.1, dist);
-    c += colorA.rgb * smoothstep(0.50, 1.0, n1) * (0.040 + 0.045 * power) * smoothstep(1.2, 0.0, dist);
-    c += colorA.rgb * exp(-dist * 3.4) * (0.060 + 0.085 * power);
+    c += colorB.rgb * veil * (0.165 + 0.075 * power) * smoothstep(1.55, 0.1, dist);
+    c += colorA.rgb * smoothstep(0.50, 1.0, n1) * (0.085 + 0.070 * power) * smoothstep(1.4, 0.0, dist);
+    c += colorA.rgb * exp(-dist * 3.0) * (0.090 + 0.110 * power);
 
     float s = sparks(uv, 74.0, 7.0, time) + sparks(uv + 311.0, 121.0, 12.0, time) * 0.9;
     c += mix(colorA.rgb, vec3(1.0), 0.35) * s * (0.16 + 0.34 * power);

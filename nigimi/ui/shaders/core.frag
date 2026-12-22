@@ -133,13 +133,14 @@ void main() {
     {
         float a = ang + spin * 0.34;
         float s = fract(a / TAU * 3.0);
-        float edge = min(s, 0.72 - s) * TAU / 3.0 * r;
-        float d = length(vec2(max(-edge, 0.0), r - 0.535));
+        // расстояние до ближайшего конца дуги с любой стороны разрыва
+        float gap = max(min(s - 0.72, 1.0 - s), 0.0) * TAU / 3.0 * r;
+        float d = length(vec2(gap, r - 0.535));
         c += tube(d, 0.0065, px, A, halo) * gain;
         a = ang - spin * 0.22;
         s = fract(a / TAU * 5.0);
-        edge = min(s, 0.42 - s) * TAU / 5.0 * r;
-        d = length(vec2(max(-edge, 0.0), r - 0.500));
+        gap = max(min(s - 0.42, 1.0 - s), 0.0) * TAU / 5.0 * r;
+        d = length(vec2(gap, r - 0.500));
         c += tube(d, 0.0022, px, B, halo * 0.6) * gain * 0.9;
     }
     c += tube(abs(r - 0.455), 0.0028 + 0.0012 * power, px, A, halo * 1.2) * gain;

@@ -7,6 +7,7 @@ import sys
 import threading
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import unquote
 
 from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -80,7 +81,7 @@ class AppIcons(QQuickImageProvider):
 
     def requestImage(self, ident: str, size: QSize, wanted: QSize) -> QImage:
         side = max(wanted.width(), wanted.height(), 16)
-        path = ident.replace("|", "\\")
+        path = unquote(ident)
         key = (path.lower(), side)
         with self._lock:
             ready = self._cache.get(key)
