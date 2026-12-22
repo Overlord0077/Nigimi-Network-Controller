@@ -39,8 +39,8 @@ class Engine:
         self._work = threading.Lock()
         self._muter = None
         self._limiter = Limiter(self._limiter_failed)
-        self._trace = NetTrace()
         self._paths = PidPaths()
+        self._trace = NetTrace(self._paths.full)
         self._watching = False
         self._alive = True
         self._muted: dict[str, str] = {}
@@ -168,7 +168,7 @@ class Engine:
         names = winapi.processes()
         apps: dict[str, dict] = defaultdict(lambda: {"down": 0, "up": 0, "links": 0, "pids": 0, "name": ""})
         for pid in set(up) | set(down) | set(tcp) | set(udp):
-            path = winapi.process_path(pid) if self._paths.get(pid) else ""
+            path = self._paths.full(pid)
             key = path.lower() or f"pid:{names.get(pid, ('?', 0))[0]}"
             app = apps[key]
             app["path"] = path

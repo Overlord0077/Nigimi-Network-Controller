@@ -41,16 +41,21 @@ class PidPaths:
         self._ttl = ttl
         self._known: dict[int, tuple[str, float]] = {}
 
-    def get(self, pid: int) -> str:
+    def full(self, pid: int) -> str:
         now = time.monotonic()
         hit = self._known.get(pid)
         if hit and hit[1] > now:
             return hit[0]
-        path = winapi.process_path(pid).lower()
+        path = winapi.process_path(pid)
+        if not path and hit:
+            path = hit[0]  # процесс уже закрылся, а его последние байты ещё считаем
         self._known[pid] = (path, now + (self._ttl if path else 2.0))
         if len(self._known) > 4000:
             self._known = {p: v for p, v in self._known.items() if v[1] > now}
         return path
+
+    def get(self, pid: int) -> str:
+        return self.full(pid).lower()
 
 
 class Limiter:

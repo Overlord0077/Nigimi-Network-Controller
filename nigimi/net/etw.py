@@ -68,7 +68,9 @@ def _properties() -> PROPERTIES:
 class NetTrace:
     """Считает байты по процессам, пока запущен."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_pid=None) -> None:
+        # имя процесса узнаём сразу: короткоживущая программа может закрыться раньше, чем мы посчитаем
+        self._on_pid = on_pid or (lambda pid: None)
         self._acc: tuple[dict[int, int], dict[int, int]] = ({}, {})
         self._session = ctypes.c_uint64()
         self._trace = ctypes.c_uint64()
@@ -90,7 +92,11 @@ class NetTrace:
             return
         pid, size = _HEAD.unpack_from(body)
         acc = self._acc[way]
-        acc[pid] = acc.get(pid, 0) + size
+        if pid in acc:
+            acc[pid] += size
+        else:
+            acc[pid] = size
+            self._on_pid(pid)
 
     def start(self) -> None:
         if self.running:
