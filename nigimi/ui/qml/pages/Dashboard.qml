@@ -114,6 +114,7 @@ Item {
 
         Row {
             id: speeds
+            anchors.left: parent.left
             spacing: 34
             Repeater {
                 model: [
@@ -162,7 +163,7 @@ Item {
             id: head
             width: parent.width
             height: 26
-            Label { anchors.verticalCenter: parent.verticalCenter; text: Tr.s.dash_rules; strong: true; font.pixelSize: 15 }
+            Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.s.dash_rules; strong: true; font.pixelSize: 15 }
             NeonButton {
                 anchors { right: parent.right; rightMargin: -8; verticalCenter: parent.verticalCenter }
                 kind: "quiet"; compact: true
@@ -187,7 +188,7 @@ Item {
                     visible: index < 3
                     width: parent.width
                     height: 34
-                    AppIcon { id: pic; path: rule.path; anchors.verticalCenter: parent.verticalCenter }
+                    AppIcon { id: pic; path: rule.path; anchors { left: parent.left; verticalCenter: parent.verticalCenter } }
                     Label { anchors { left: pic.right; leftMargin: 12; right: tag.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: rule.name; font.weight: Font.Medium }
                     Chip {
                         id: tag

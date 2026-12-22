@@ -1,56 +1,92 @@
-# ⚡ NIGIMI // NETWORK CONTROLLER v2.0
+<p align="center"><img src="docs/logo.png" width="132" alt=""></p>
+<h1 align="center">NIGIMI</h1>
+<p align="center"><b>Игровой режим для Windows в один клик.</b><br>
+Нажал «В бой», и сеть с процессором достались игре. Вышел из игры, и всё вернулось как было.</p>
 
 <p align="center">
-  <b>Advanced System Network Controller & Traffic Shaper</b><br>
-  <i>Полный контроль над сетевым трафиком. Нулевой пинг. Абсолютный контроль.</i>
+<a href="https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.0.0-beta.1/Nigimi_Setup.exe"><b>⬇ Скачать Nigimi 3.0 (тестовая версия)</b></a><br>
+<sub>Windows 10 и 11, 64 бита · бесплатно · <a href="README.en.md">English</a></sub>
 </p>
 
----
+<p align="center"><img src="docs/ru/panel.webp" width="860" alt="Главный экран Nigimi во время игры"></p>
 
-## 🇷🇺 Описание (Russian)
+> Версия 3.0 написана с нуля и сейчас проходит проверку на живых компьютерах. Нашёл ошибку, [расскажи о ней](https://github.com/Overlord0077/Nigimi-Network-Controller/issues/new).
 
-**Nigimi Network Controller** — это высокопроизводительный инструмент управления сетевым трафиком на уровне ядра Windows. Позволяет мгновенно ограничивать скорость, глушить интернет для выбранных приложений и избавляться от задержек в играх.
+## Что она умеет
 
-### 🔥 Ключевые возможности:
-* 🎯 **Приоритет для игр:** Отключайте фоновые загрузки и софт одной кнопкой, чтобы снизить пинг в CS2 и других играх.
-* ⚡ **Гибкий шейпинг:** Ограничение входящей и исходящей скорости для любого процесса.
-* 🚫 **Instant Mute:** Мгновенная блокировка сети без создания сложных правил в Брандмауэре Windows.
-* 🌐 **Мультиязычность:** Полная поддержка 5 языков (Русский, English, Deutsch, 中文, العربية).
-* 🚀 **Автозапуск:** Безопасный запуск вместе с Windows через реестр/планировщик.
+**Игровой режим.** Включается сам, когда запускается игра, или одной кнопкой. Процессор держит высокую частоту, фоновые программы уступают игре, загрузка обновлений Windows ставится на паузу, а облака и торренты ждут конца боя без сети.
 
-### 📥 Установка и запуск:
-1. Перейдите в раздел **[Releases](../../releases)** справа.
-2. Скачайте последнюю версию `Nigimi_Setup_v2.0.exe`.
-3. Установите и запустите от имени Администратора.
+**Замер «до и после».** Nigimi четыре раза переключает режим прямо во время игры и сравнивает FPS, просадки и пинг. Если толку нет, так и напишет.
 
----
+**Сеть по программам.** Видно, кто сколько качает прямо сейчас. Любой программе можно отключить интернет или поставить лимит на загрузку и отдачу. Остальные при этом не замедляются.
 
-## 🇬🇧 Description (English)
+**Твики с откатом.** Только настройки самой Windows, с честным описанием. Переключатель показывает то, что стоит на самом деле, а прежнее значение хранится, чтобы вернуть его одной кнопкой.
 
-**Nigimi Network Controller** is a high-performance Windows kernel-level network traffic management tool. It allows you to instantly limit speeds, mute internet access for selected applications, and eliminate game ping spikes.
+**Утилиты и очистка.** Перезапуск зависшего звука или видеодрайвера, сброс сети, планы питания, временные файлы и старые обновления.
 
-### 🔥 Key Features:
-* 🎯 **Gaming Priority:** Mute background apps and downloads in one click for minimum latency in CS2 and other titles.
-* ⚡ **Traffic Shaping:** Precise download and upload speed limits for any individual process.
-* 🚫 **Instant Network Mute:** Block application traffic instantly without messy Windows Firewall rules.
-* 🌐 **Multi-language:** Built-in support for 5 languages (Russian, English, Deutsch, Chinese, Arabic).
-* 🚀 **Autostart Manager:** Seamless Windows startup integration via Registry/Task Scheduler.
+**DNS.** Сравнивает шесть известных серверов и твой нынешний, замеряя именно с твоего компьютера. Если после смены сайты перестали открываться, сама вернёт прежний.
 
-### 📥 Quick Start:
-1. Go to the **[Releases](../../releases)** section on the right.
-2. Download the latest `Nigimi_Setup_v2.0.exe`.
-3. Install and run as Administrator.
+**Трей и мини-панель.** Значок рядом с часами меняет цвет: обычный режим, игра, лимит, глушилка. Мини-панель показывает пинг и нагрузку поверх окон. Есть режим скрытности: значка нет, окно открывает горячая клавиша `Ctrl+Alt+N`.
 
----
+<table>
+<tr>
+<td><img src="docs/ru/game.webp" alt="Игровой режим"></td>
+<td><img src="docs/ru/network.webp" alt="Сеть по программам"></td>
+</tr>
+<tr>
+<td><img src="docs/ru/tweaks.webp" alt="Твики"></td>
+<td><img src="docs/themes.webp" alt="Пять цветовых тем"></td>
+</tr>
+</table>
 
-## 🛡 Security & Privacy / Безопасность
+<sub>Цифры на картинках взяты для примера. Пять цветовых тем, пять языков: русский, English, Deutsch, 中文, العربية.</sub>
 
-* 🔒 **Zero Data Collection:** Nigimi does NOT collect or send any personal data.
-* 🔓 **Open Source:** Full source code is available for safety audit.
-* ⚙️ **Requirements:** Windows 10/11 (x64), UAC Administrator Rights.
+## Установка
 
----
+1. Скачай [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.0.0-beta.1/Nigimi_Setup.exe) и запусти. Python и остальное уже внутри. Версию 2.0 установщик уберёт сам.
+2. Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажми «Подробнее», потом «Выполнить в любом случае». Так она встречает любую программу без платной подписи.
+3. Nigimi откроется и дальше будет жить в трее, рядом с часами.
 
-<p align="center">
-  <i>Developed with ❤️ by Overlord / Nigimi Team</i>
-</p>
+Права администратора нужны, чтобы управлять сетью, планом питания и службами Windows.
+
+При удалении Nigimi предложит вернуть все настройки Windows, которые меняла.
+
+## Чего она не делает
+
+- **Не обещает нулевой пинг.** До сервера всё равно идти по проводам. Nigimi убирает скачки, когда канал забивают другие программы.
+- **Не лезет в игру.** Не читает её память, не меняет файлы, не рисует поверх неё через перехват.
+- **Не отключает защиту Windows** и не трогает десятки служб ради «плюс 200 FPS».
+- **Не собирает данные.** В интернет ходит за новой версией на GitHub, за пингом и за замером DNS.
+
+## Античиты
+
+Для лимита скорости нужен драйвер [WinDivert](https://github.com/basil00/WinDivert). Он загружается, только пока стоит хотя бы один лимит. На него могут ругаться некоторые античиты и антивирусы. Глушилка и игровой режим с обычными настройками работают без него. Если игра не запускается, сними лимиты.
+
+## Как это устроено
+
+| Что | Чем |
+|---|---|
+| Отключение интернета | Windows Filtering Platform. Правила живут, пока жива программа, и пропадают даже после сбоя |
+| Лимит скорости | WinDivert и своя очередь пакетов в отдельном процессе |
+| Скорость каждой программы | События ядра Windows (ETW), без драйвера |
+| Кадры в игре | [PresentMon](https://github.com/GameTechDev/PresentMon) |
+| Интерфейс | Python 3.13, Qt Quick и свои шейдеры |
+
+Каждую сборку GitHub проверяет на настоящей Windows: лимиты на живых загрузках, твики с откатом, установку поверх старой версии и удаление без следов. Результаты лежат во вкладке [Actions](https://github.com/Overlord0077/Nigimi-Network-Controller/actions).
+
+<details>
+<summary><b>Собрать самому</b></summary>
+
+Нужны Windows и Python 3.13.
+
+```
+pip install -r requirements-dev.txt
+python tools/fetch_bin.py
+python -m nigimi
+```
+
+Проверки: `python -m pytest tests`. Сборка программы: `python tools/make_icon.py build`, потом `pyinstaller packaging/nigimi.spec`. Установщик собирает [Inno Setup 6](https://jrsoftware.org/isinfo.php) из `packaging/nigimi.iss`.
+
+</details>
+
+Чужие части и их лицензии лежат в папке [`licenses`](licenses).

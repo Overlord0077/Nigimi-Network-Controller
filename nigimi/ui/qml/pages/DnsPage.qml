@@ -43,6 +43,7 @@ Item {
                 width: 268
                 spacing: 1
                 Row {
+                    width: parent.width
                     spacing: 8
                     Label { text: row.name; font.weight: Font.DemiBold; anchors.verticalCenter: parent.verticalCenter }
                     Label { text: row.address; font.pixelSize: 12; color: Theme.faint; anchors.verticalCenter: parent.verticalCenter; visible: row.key !== "auto" && row.key !== "custom" }

@@ -21,6 +21,7 @@ Item {
     }
     Row {
         id: filter
+        anchors.left: parent.left
         y: head.height + 12
         spacing: 8
         Repeater {
@@ -64,7 +65,7 @@ Item {
                     hoverable: true
                     active: on
                     glow: 0
-                    IconBox { id: box; icon: card.icon; lit: card.on; size: 40 }
+                    IconBox { id: box; anchors.left: parent.left; icon: card.icon; lit: card.on; size: 40 }
                     Label {
                         id: name
                         anchors { left: box.right; leftMargin: 14; right: toggle.left; rightMargin: 12; top: parent.top; topMargin: 1 }

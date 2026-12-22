@@ -22,7 +22,7 @@ Card {
 
     Item {
         id: ring
-        x: 14; y: 14
+        anchors { left: parent.left; leftMargin: 14; top: parent.top; topMargin: 14 }
         width: 86; height: 86
         Gauge { anchors.fill: parent; anchors.margins: -8; value: root.level; colorA: root.toneA; colorB: root.toneB; thickness: 6 }
         Icon { anchors.centerIn: parent; name: root.icon; size: 24; color: root.toneA }
@@ -32,6 +32,7 @@ Card {
         spacing: -1
         Label { width: parent.width; text: root.title; color: Theme.dim; font.pixelSize: 13; font.weight: Font.Medium }
         Row {
+            width: parent.width
             spacing: 4
             Heading { id: big; text: root.value; font.pixelSize: 34; font.weight: Font.Bold; height: 42 }
             Label { anchors.baseline: big.baseline; text: root.unit; font.pixelSize: 14; color: Theme.dim; strong: true }
@@ -39,9 +40,7 @@ Card {
         }
     }
     Label {
-        x: 18
-        anchors { top: ring.bottom; topMargin: 4 }
-        width: parent.width - 36
+        anchors { left: parent.left; right: parent.right; leftMargin: 18; rightMargin: 18; top: ring.bottom; topMargin: 4 }
         text: root.detail
         font.pixelSize: 12
         color: Theme.dim

@@ -159,6 +159,7 @@ Item {
                     model: [{ way: "down", icon: "arrow-down", title: Tr.s.down }, { way: "up", icon: "arrow-up", title: Tr.s.up }]
                     Row {
                         id: line
+                        width: parent.width
                         required property var modelData
                         readonly property bool isDown: modelData.way === "down"
                         readonly property int now: isDown ? row.limitDown : row.limitUp

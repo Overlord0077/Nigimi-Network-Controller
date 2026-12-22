@@ -12,6 +12,7 @@ from collections.abc import Callable
 from multiprocessing.connection import Listener
 
 from ..core import log, paths
+from ..core.i18n import tr
 from .engine import KEY_NAME, pack, unpack
 
 LOG = log.get("client")
@@ -70,7 +71,8 @@ class EngineClient:
                 thread.join(0.05)
             if "conn" not in box:
                 self._proc.kill()
-                raise EngineError(f"Сетевой помощник не запустился: {box.get('error') or self._proc.poll()}")
+                LOG.error("Помощник не запустился: %s, код %s", box.get("error"), self._proc.poll())
+                raise EngineError(tr("err_engine_start"))
             self._conn = box["conn"]
         finally:
             listener.close()
@@ -103,7 +105,7 @@ class EngineClient:
     def _ask(self, op: str, timeout: float = 20.0, **args) -> dict:
         with self._lock:
             if self._closing:
-                raise EngineError("Программа закрывается")
+                raise EngineError(tr("err_closing"))
             if not self.alive:
                 self._spawn()
             number, self._next = self._next, self._next + 1
@@ -112,9 +114,9 @@ class EngineClient:
             self._conn.send_bytes(pack({"id": number, "op": op, **args}))
         if not slot["done"].wait(timeout) or slot["reply"] is None:
             self._waiting.pop(number, None)
-            raise EngineError("Сетевой помощник не ответил")
+            raise EngineError(tr("err_engine_silent"))
         if not slot["reply"]["ok"]:
-            raise EngineError(slot["reply"].get("error") or "Ошибка сетевого помощника")
+            raise EngineError(slot["reply"].get("error") or tr("err_engine"))
         return slot["reply"]["data"]
 
     # --- то, чем пользуется программа ------------------------------------------------------

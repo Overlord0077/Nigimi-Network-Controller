@@ -8,7 +8,8 @@ QtObject {
 
     function f(key, args) {
         var text = s[key] !== undefined ? s[key] : key
-        for (var k in args) text = text.split("{" + k + "}").join(args[k])
+        // в арабском чужие слова и числа держим отдельно, иначе «3.0.0-beta.1» перевернётся
+        for (var k in args) text = text.split("{" + k + "}").join(rtl ? "\u2068" + args[k] + "\u2069" : args[k])
         return text
     }
 }

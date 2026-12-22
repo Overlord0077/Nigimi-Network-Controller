@@ -114,13 +114,11 @@ def run(folder: str) -> int:
 
         program.app.page = "dashboard"
         wait(1)
-        out = {}
-        for extra in ((), ("--no_track_gpu", "--no_track_input"), ("--no_track_gpu", "--no_track_input", "--no_track_display")):
-            record = fps.Recorder(os.getpid(), 4, extra)
-            wait(5.5)
-            found = record.finish()
-            out[" ".join(extra)] = [str(found), record._proc.returncode, *[r.decode("utf-8", "replace") for r in record.raw]]
-        return out
+        record = fps.Recorder(os.getpid(), 5)
+        wait(6.5)
+        found = record.finish()
+        _need(found.fps > 5, f"кадры не посчитались: {found}")
+        return {"fps": round(found.fps, 1), "low": round(found.low, 1), "count": found.count}
 
     def game() -> dict:
         from .system import power

@@ -16,6 +16,7 @@ Item {
             height: 104
             Row {
                 id: themes
+                anchors.left: parent.left
                 spacing: 12
                 readonly property real cell: (parent.width - spacing * 4) / 5
                 Repeater {
@@ -70,7 +71,7 @@ Item {
                             width: parent.width
                             height: 50
                             Row {
-                                anchors.verticalCenter: parent.verticalCenter
+                                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                                 spacing: 6
                                 NeonButton { compact: true; kind: "quiet"; icon: "external-link"; text: "GitHub"; onClicked: App.openUrl(App.repo) }
                                 NeonButton { compact: true; kind: "quiet"; icon: "bug"; text: Tr.s.set_report; onClicked: App.openUrl(App.repo + "/issues/new") }

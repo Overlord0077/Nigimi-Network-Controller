@@ -45,7 +45,7 @@ Item {
                 }
                 Keys.onReturnPressed: go()
                 Keys.onSpacePressed: go()
-                IconBox { id: box; icon: tool.busy ? "loader-circle" : tool.icon; tone: tool.tone; size: 40; anchors.verticalCenter: parent.verticalCenter
+                IconBox { id: box; icon: tool.busy ? "loader-circle" : tool.icon; tone: tool.tone; size: 40; anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                     RotationAnimation on rotation { running: tool.busy; loops: Animation.Infinite; from: 0; to: 360; duration: 1000; onStopped: box.rotation = 0 }
                 }
                 Column {
@@ -67,6 +67,7 @@ Item {
         padding: 16
         Row {
             id: planHead
+            anchors.left: parent.left
             spacing: 10
             Icon { anchors.verticalCenter: parent.verticalCenter; name: "zap"; size: 17; weight: 2; color: Theme.accent }
             Label { text: Tr.s.plan_title; strong: true; font.pixelSize: 15 }
@@ -105,7 +106,7 @@ Item {
         width: page.width - page.leftW - page.gap
         height: page.height - y
         padding: 20
-        Label { id: cleanHead; text: Tr.s.clean_title; strong: true; font.pixelSize: 16 }
+        Label { id: cleanHead; anchors.left: parent.left; text: Tr.s.clean_title; strong: true; font.pixelSize: 16 }
         NeonButton {
             anchors { right: parent.right; rightMargin: -8; verticalCenter: cleanHead.verticalCenter }
             kind: "quiet"; compact: true; icon: "refresh-cw"
@@ -116,12 +117,12 @@ Item {
         }
         Row {
             id: sum
-            anchors { top: cleanHead.bottom; topMargin: 14 }
+            anchors { left: parent.left; top: cleanHead.bottom; topMargin: 14 }
             spacing: 8
             Heading { id: big; text: Fmt.pair(Cleanup.total)[0]; font.pixelSize: 44; font.weight: Font.Bold; color: Cleanup.total > 0 ? Theme.accent : Theme.dim }
             Heading { anchors.baseline: big.baseline; text: Fmt.pair(Cleanup.total)[1]; font.pixelSize: 19; color: Theme.dim }
         }
-        Label { id: sumText; anchors { top: sum.bottom; topMargin: 2 } text: Cleanup.busy === "scan" ? Tr.s.clean_scanning : Tr.s.clean_can; color: Theme.dim; font.pixelSize: 13 }
+        Label { id: sumText; anchors { left: parent.left; top: sum.bottom; topMargin: 2 } text: Cleanup.busy === "scan" ? Tr.s.clean_scanning : Tr.s.clean_can; color: Theme.dim; font.pixelSize: 13 }
         Column {
             anchors { left: parent.left; right: parent.right; top: sumText.bottom; topMargin: 14 }
             Repeater {
@@ -144,7 +145,7 @@ Item {
                     Keys.onSpacePressed: Cleanup.toggle(key)
                     Rectangle {
                         id: tick
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors { left: parent.left; verticalCenter: parent.verticalCenter }
                         width: 20; height: 20; radius: 6
                         color: item.checked ? Theme.alpha(Theme.accent, 0.9) : Theme.well
                         border.width: item.activeFocus ? 2 : 1

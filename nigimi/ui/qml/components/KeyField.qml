@@ -44,6 +44,7 @@ FocusScope {
     Row {
         anchors.centerIn: parent
         spacing: 6
+        LayoutMirroring.enabled: false
         visible: !root.recording && root.value !== ""
         Repeater {
             model: root.value === "" ? [] : root.value.split("+")
