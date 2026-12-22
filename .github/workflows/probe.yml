@@ -3,26 +3,39 @@ on:
   push:
     branches: [nigimi-3]
 permissions:
-  contents: write
+  contents: read
 jobs:
   probe:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - name: Who am I
+      - name: Old installer identity
         shell: pwsh
+        continue-on-error: true
         run: |
-          [System.Environment]::OSVersion | Format-List
-          (Get-ComputerInfo -Property WindowsProductName,OsBuildNumber,OsLocale) | Format-List
-          whoami /groups | Select-String "S-1-16"
-          ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("Administrators")
-          Get-ChildItem "C:\Program Files (x86)" | Select-Object -ExpandProperty Name
-          Get-Command iscc -ErrorAction SilentlyContinue | Format-List
-          py -0p
-          powercfg /l
-          Get-NetAdapter | Format-Table -AutoSize
-          Get-DnsClientServerAddress | Format-Table -AutoSize
-          Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion,CurrentHorizontalResolution,CurrentVerticalResolution
-          query user
-          Get-Process explorer -ErrorAction SilentlyContinue | Format-Table
-          Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Select pv
+          Invoke-WebRequest "https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/2.0/Nigimi_Setup_v2.0.exe" -OutFile old.exe
+          Get-AuthenticodeSignature old.exe | Format-List Status
+          Start-Process .\old.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=old.log" -Wait
+          $k = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall","HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall","HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+          Get-ChildItem $k -ErrorAction SilentlyContinue | Get-ItemProperty | Where-Object { $_.DisplayName -match "igimi" } | Format-List PSPath,DisplayName,DisplayVersion,InstallLocation,UninstallString,Publisher
+          Select-String -Path old.log -Pattern "Dest filename|Running|Registry" | Select-Object -First 30 | ForEach-Object { $_.Line }
+          Get-Process | Where-Object { $_.Path -match "igimi" } | Stop-Process -Force
+      - name: Tool versions
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          (Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe").VersionInfo.FileVersion
+          Get-ChildItem "C:\Program Files (x86)\Inno Setup 6\Languages" | Select-Object -ExpandProperty Name
+          Invoke-RestMethod https://api.github.com/repos/GameTechDev/PresentMon/releases?per_page=5 | ForEach-Object { $_.tag_name + " " + $_.prerelease + " " + ($_.assets | ForEach-Object { $_.name + ":" + $_.size + ":" + $_.digest }) }
+          $sdk = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Include" | Sort-Object Name | Select-Object -Last 1
+          $sdk.FullName
+          foreach ($g in "FWPM_LAYER_ALE_AUTH_CONNECT_V4","FWPM_LAYER_ALE_AUTH_CONNECT_V6","FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V4","FWPM_LAYER_ALE_AUTH_RECV_ACCEPT_V6","FWPM_CONDITION_ALE_APP_ID") {
+            Select-String -Path "$($sdk.FullName)\um\fwpmu.h" -Pattern "\b$g\b" -Context 0,5 | Select-Object -First 1 | Out-String
+          }
+          Select-String -Path "$($sdk.FullName)\shared\fwpmtypes.h" -Pattern "typedef struct FWPM_(SESSION0|SUBLAYER0|FILTER0|FILTER_CONDITION0|ACTION0)_" -Context 0,24 | Out-String -Width 200
+          Select-String -Path "$($sdk.FullName)\shared\fwptypes.h" -Pattern "FWP_DATA_TYPE_|typedef struct FWP_VALUE0_|FWP_ACTION_BLOCK|FWP_ACTION_FLAG_TERMINATING|FWP_ACTION_PERMIT" -Context 0,28 | Out-String -Width 200
+      - name: Defender state
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          Get-MpComputerStatus | Format-List AMRunningMode,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated
