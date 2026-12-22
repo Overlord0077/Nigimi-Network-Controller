@@ -63,7 +63,9 @@ Item {
         id: plan
         anchors { left: parent.left; bottom: parent.bottom }
         width: page.leftW
-        height: plans.implicitHeight + 74
+        // карточкам выше оставляем место, длинный список планов прокручивается
+        readonly property real room: page.height - grid.y - page.gap - grid.spacing * 3 - 4 * 72 - 74
+        height: Math.min(plans.implicitHeight, Math.max(38, room)) + 74
         padding: 16
         Row {
             id: planHead
@@ -72,28 +74,36 @@ Item {
             Icon { anchors.verticalCenter: parent.verticalCenter; name: "zap"; size: 17; weight: 2; color: Theme.accent }
             Label { text: Tr.s.plan_title; strong: true; font.pixelSize: 15 }
         }
-        Flow {
-            id: plans
-            anchors { left: parent.left; right: parent.right; top: planHead.bottom; topMargin: 12 }
-            spacing: 8
-            Repeater {
-                model: Tools.plans
-                Chip {
-                    required property string key
-                    required property string name
-                    required property bool current
-                    selectable: true
-                    selected: current
-                    text: name
-                    onClicked: if (!current) Tools.setPlan(key)
+        Flickable {
+            id: planBox
+            anchors { left: parent.left; right: parent.right; top: planHead.bottom; topMargin: 12; bottom: parent.bottom }
+            contentHeight: plans.implicitHeight
+            interactive: contentHeight > height + 1
+            clip: interactive
+            boundsBehavior: Flickable.StopAtBounds
+            Flow {
+                id: plans
+                width: planBox.width
+                spacing: 8
+                Repeater {
+                    model: Tools.plans
+                    Chip {
+                        required property string key
+                        required property string name
+                        required property bool current
+                        selectable: true
+                        selected: current
+                        text: name
+                        onClicked: if (!current) Tools.setPlan(key)
+                    }
                 }
-            }
-            Chip {
-                visible: !Tools.hasMax
-                selectable: true
-                icon: "rocket"
-                text: Tr.s.plan_max
-                onClicked: Tools.setPlan("max")
+                Chip {
+                    visible: !Tools.hasMax
+                    selectable: true
+                    icon: "rocket"
+                    text: Tr.s.plan_max
+                    onClicked: Tools.setPlan("max")
+                }
             }
         }
     }

@@ -251,7 +251,7 @@ class Tools(QObject):
             return [{"key": scheme, "name": power.name(scheme), "current": scheme == now} for scheme in power.schemes()]
 
         def took(rows: list[dict]) -> None:
-            self._plans.reset(rows)
+            self._plans.reset(power.fold(rows))
             self._has_max = any(row["key"] in (power.ULTIMATE, power.OURS) for row in rows)
             self.changed.emit()
 

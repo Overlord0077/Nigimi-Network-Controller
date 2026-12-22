@@ -61,7 +61,8 @@ def items() -> tuple[Item, ...]:
             Place(windows / "Logs" / "WindowsUpdate", 7 * DAY))),
         Item("thumbs", "image", (
             Place(local / "Microsoft" / "Windows" / "Explorer", 0, "thumbcache_*.db", deep=False),)),
-        Item("shaders", "layers", (
+        # без этого кэша игры дёргаются, пока не соберут его заново: удаляем, только если попросили
+        Item("shaders", "layers", checked=False, places=(
             Place(local / "D3DSCache"), Place(local / "NVIDIA" / "DXCache"), Place(local / "NVIDIA" / "GLCache"),
             Place(local / "AMD" / "DxCache"), Place(local / "AMD" / "DxcCache"))),
         Item("recycle", "trash-2", checked=False, confirm=True),

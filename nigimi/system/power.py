@@ -64,6 +64,16 @@ def name(scheme: str) -> str:
     return buf.raw.decode("utf-16-le").rstrip("\0")
 
 
+def fold(rows: list[dict]) -> list[dict]:
+    """Одноимённые планы показываем одной кнопкой: оптимизаторы плодят их десятками. Включённый важнее."""
+    out: dict[str, dict] = {}
+    for row in rows:
+        name = row["name"] or row["key"]
+        if name not in out or row["current"]:
+            out[name] = {**row, "name": name}
+    return list(out.values())
+
+
 def activate(scheme: str) -> None:
     code = _api().PowerSetActiveScheme(None, ctypes.byref(GUID.of(scheme)))
     if code:
