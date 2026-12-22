@@ -20,8 +20,8 @@ SMALLEST = 1120, 660  # меньше окно не бывает, так же в 
 HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free", "strip": "hotkey_strip",
            "lag": "hotkey_lag"}
 # эти настройки меняют то, что лежит поверх экрана
-LOOKS = {"mini_visible", "mini_game", "strip_spot", "strip_spots", "strip_items", "strip_fps", "strip_column",
-         "strip_scale"}
+LOOKS = {"mini_visible", "mini_game", "strip_auto", "strip_spot", "strip_spots", "strip_items", "strip_fps", "strip_column",
+         "strip_scale", "strip_back"}
 
 
 def run(args: list[str]) -> int:
@@ -267,11 +267,16 @@ class Program:
         self._mini(mode == "panel")
         if mode == "strip" and self.strip is None:
             self.strip = self._load("Strip.qml")
-        if self.strip is not None:
-            if self.strip.isVisible() != (mode == "strip"):
-                self.strip.setVisible(mode == "strip")
-            if mode == "strip":
-                self.overlay.place(int(self.strip.winId()))
+            self.strip.widthChanged.connect(self._put_strip)
+            self.strip.heightChanged.connect(self._put_strip)
+        if self.strip is not None and self.strip.isVisible() != (mode == "strip"):
+            self.strip.setVisible(mode == "strip")
+        self._put_strip()
+
+    def _put_strip(self, *_size) -> None:
+        """Держит полоску на месте: сменился размер, значит и угол теперь в другой точке."""
+        if self.strip is not None and self.overlay.mode == "strip":
+            self.overlay.place(int(self.strip.winId()))
 
     def _covers_us(self) -> bool:
         """Мини-панель легла бы на открытое окно Nigimi и закрыла его кнопки."""

@@ -6,12 +6,13 @@ import ctypes
 import json
 import os
 import re
-from ctypes import wintypes as w
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
+
 from ..core import log
-from . import registry, winapi
+from . import registry, screen, winapi
 
 LOG = log.get("games")
 
@@ -147,23 +148,48 @@ def library() -> list[Game]:
 # эти запускают игры, но живут отдельно от них
 LAUNCHERS = {"steam.exe", "explorer.exe", "epicgameslauncher.exe", "galaxyclient.exe", "riotclientservices.exe",
              "battle.net.exe", "eadesktop.exe", "svchost.exe", "cmd.exe", "nigimi.exe"}
+# клиенты серверов GTA: свои файлы они держат отдельно от игры и тоже за ними следят
+CLIENTS = re.compile(r"ragemp|rage_?mp|gta.*rp|altv|fivem|majestic", re.I)
+# в этих папках лежит много разного, поэтому своей считается следующая ступенька
+SHARED = {"program files", "program files (x86)", "programdata", "appdata", "local", "locallow", "roaming", "programs",
+          "desktop", "documents", "downloads", "games", "steam", "steamlibrary", "steamapps", "common", "epic games",
+          "riot games", "rockstar games", "xboxgames", "игры"}
+
+
+def home(path: str) -> str:
+    """Папка, в которой программа живёт целиком: d:\\rp для d:\\rp\\cef\\ui.exe. Пустая, если это сама Windows."""
+    parts = path.lower().split("\\")[:-1]
+    if len(parts) < 2 or parts[1] == "windows":
+        return ""
+    step = 3 if parts[1] == "users" else 1
+    while step < len(parts) - 1 and parts[step] in SHARED:
+        step += 1
+    return "\\".join(parts[:step + 1])
 
 
 def rooms(found: tuple[int, str, str] | None, games: list[Game]) -> list[str]:
-    """Папки запущенной игры: её собственная и та, откуда её подняли, если это загрузчик вроде RAGE MP."""
+    """Папки запущенной игры: её собственная и тех, кто работает вместе с ней, вроде RAGE MP."""
     if not found:
         return []
     low = found[1].lower()
-    out = [next((g.folder for g in games if g.folder and low.startswith(g.folder + "\\")), "") or low.rpartition("\\")[0]]
-    parent = winapi.processes().get(found[0], ("", 0))[1]
-    folder, _, name = winapi.process_path(parent).lower().rpartition("\\") if parent else ("", "", "")
-    if folder and name not in LAUNCHERS:
-        out.append(folder)
+    out = [next((g.folder for g in games if g.folder and low.startswith(g.folder + "\\")), "")
+           or home(low) or low.rpartition("\\")[0]]
+    running = winapi.processes()
+    family, parent = {found[0]}, found[0]
+    while (parent := running.get(parent, ("", 0))[1]) in running and parent not in family:
+        if running[parent][0] in LAUNCHERS:
+            break
+        family.add(parent)
+    children = {found[0]}
+    while children:
+        children = {pid for pid, (_, owner) in running.items() if owner in children} - family
+        family |= children
+    family |= {pid for pid, (name, _) in running.items() if CLIENTS.search(name)}
+    for pid in sorted(family - {found[0]}):
+        folder = home(winapi.process_path(pid))
+        if folder and not any(folder == known or folder.startswith(known + "\\") for known in out):
+            out.append(folder)
     return out
-
-
-class _RECT(ctypes.Structure):
-    _fields_ = [("left", ctypes.c_int32), ("top", ctypes.c_int32), ("right", ctypes.c_int32), ("bottom", ctypes.c_int32)]
 
 
 def fullscreen_pid() -> int:
@@ -171,17 +197,37 @@ def fullscreen_pid() -> int:
     state = ctypes.c_int()
     if winapi.shell32.SHQueryUserNotificationState(ctypes.byref(state)) or state.value != 3:
         return 0
-    winapi.user32.GetForegroundWindow.restype = w.HWND
-    window = winapi.user32.GetForegroundWindow()
-    pid = w.DWORD()
-    winapi.user32.GetWindowThreadProcessId(w.HWND(window), ctypes.byref(pid))
-    return pid.value
+    return screen.front()[1]
 
 
-# полноэкранные, но не игры
-NOT_GAMES = {"chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "browser.exe", "brave.exe", "vlc.exe",
-             "mpc-hc64.exe", "mpc-be64.exe", "potplayermini64.exe", "obs64.exe", "explorer.exe", "wallpaper32.exe",
-             "wallpaper64.exe", "powerpnt.exe", "applicationframehost.exe", "discord.exe", "nigimi.exe", "kodi.exe"}
+def _weight(pid: int) -> int:
+    """Сколько памяти заняла программа. Сама игра всегда тяжелее своих помощников."""
+    try:
+        return psutil.Process(pid).memory_info().rss
+    except psutil.Error:
+        return 0
+
+
+# во весь экран, но не игры
+NOT_GAMES = {"chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "browser.exe", "brave.exe", "vivaldi.exe", "vlc.exe",
+             "mpc-hc64.exe", "mpc-be64.exe", "potplayermini64.exe", "mpv.exe", "wmplayer.exe", "kodi.exe", "obs64.exe",
+             "explorer.exe", "wallpaper32.exe", "wallpaper64.exe", "powerpnt.exe", "applicationframehost.exe",
+             "discord.exe", "telegram.exe", "zoom.exe", "ms-teams.exe", "mstsc.exe", "anydesk.exe", "teamviewer.exe",
+             "vmware.exe", "virtualboxvm.exe", "nigimi.exe",
+             "snippingtool.exe", "sharex.exe", "lightshot.exe", "greenshot.exe", "gamebar.exe", "nvidia overlay.exe",
+             "nvidia share.exe", "steamwebhelper.exe", "gameoverlayui.exe", "gameoverlayui64.exe"}
+
+
+def looks_like_game(path: str) -> bool:
+    """Незнакомая программа во весь экран похожа на игру, если это не браузер, не видео и не сама Windows."""
+    low = path.lower()
+    return bool(low) and low.rsplit("\\", 1)[-1] not in NOT_GAMES and low.split("\\")[1:2] != ["windows"]
+
+
+def plain_name(path: str) -> str:
+    """Имя игры из имени файла: Palworld для Palworld-Win64-Shipping.exe."""
+    name = os.path.splitext(path.rsplit("\\", 1)[-1])[0]
+    return re.sub(r"([-_ ](win(64|32)|x64|x86|dx1[12]|vulkan|shipping|release))+$", "", name, flags=re.I)
 
 
 class Detector:
@@ -190,6 +236,8 @@ class Detector:
     def __init__(self) -> None:
         self.games: list[Game] = []
         self.ignored: set[str] = set()
+        self.sure = False  # найденное точно игра, а не просто что-то во весь экран
+        self._guess: tuple[int, str, str] | None = None
         self._paths: dict[tuple[int, str], str] = {}
 
     def configure(self, games: list[Game], ignored: set[str]) -> None:
@@ -214,11 +262,21 @@ class Detector:
                 return game.name
         return None
 
+    def _surely(self, path: str) -> bool:
+        """Это точно сама игра: программа знает её в лицо, или человек показал на неё сам."""
+        low = path.lower()
+        return low.rsplit("\\", 1)[-1] in KNOWN or any(g.source == "custom" and g.exe == low for g in self.games)
+
+    def _choose(self, fits: list[tuple[int, str, str]]) -> tuple[int, str, str] | None:
+        """Выбирает саму игру из всех программ её папки. Рядом живут лаунчеры и защитники, они кадров не рисуют."""
+        windows, front = screen.windowed(), screen.front()[1]
+        real = [f for f in fits if f[0] in windows or self._surely(f[1])]
+        return max(real, default=None, key=lambda f: (self._surely(f[1]), f[0] == front, f[0] in windows, _weight(f[0])))
+
     def find(self, processes: dict[int, tuple[str, int]] | None = None) -> tuple[int, str, str] | None:
-        """(PID, путь, название) запущенной игры."""
+        """(PID, путь, название) запущенной игры. В sure остаётся, можно ли за неё ручаться."""
         processes = winapi.processes() if processes is None else processes
-        known = {}
-        best = None
+        known, fits = {}, []
         for pid, (name, _parent) in processes.items():
             key = (pid, name)
             path = self._paths.get(key)
@@ -226,15 +284,23 @@ class Detector:
                 path = winapi.process_path(pid)
             known[key] = path
             title = self.match(path)
-            if title and (best is None or pid > best[0]):
-                best = (pid, path, title)
+            if title:
+                fits.append((pid, path, title))
         self._paths = known
-        if best:
-            return best
-        pid = fullscreen_pid() if winapi.WINDOWS else 0
-        if pid:
-            path = winapi.process_path(pid)
-            name = path.lower().rsplit("\\", 1)[-1]
-            if path and name not in NOT_GAMES and path.lower() not in self.ignored:
-                return pid, path, os.path.splitext(os.path.basename(path.replace("\\", "/")))[0]
-        return None
+        best = self._choose(fits) if fits else None
+        self.sure = best is not None
+        return best or (self._unknown() if winapi.WINDOWS else None)
+
+    def _unknown(self) -> tuple[int, str, str] | None:
+        """Игра, которой нет ни в одной библиотеке: незнакомая программа во весь экран."""
+        window, pid = screen.front()
+        path = self._path(pid)
+        if window and path and looks_like_game(path) and path.lower() not in self.ignored and screen.covers(window):
+            self._guess = pid, path, plain_name(path)
+            self.sure = fullscreen_pid() == pid  # через Direct3D весь экран занимают только игры
+        elif self._guess and self._path(self._guess[0]) != self._guess[1]:
+            self._guess = None  # закрылась
+        return self._guess
+
+    def _path(self, pid: int) -> str:
+        return next((path for (number, _), path in self._paths.items() if number == pid), "")

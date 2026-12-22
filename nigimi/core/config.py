@@ -42,6 +42,7 @@ DEFAULTS: dict[str, Any] = {
     "mini_pos": None,
     "mini_opacity": 0.92,
     "mini_game": "strip",
+    "strip_auto": True,
     "strip_spot": "",
     "strip_spots": {},
     "strip_items": ["fps", "low", "ping", "gpu", "cpu", "ram"],

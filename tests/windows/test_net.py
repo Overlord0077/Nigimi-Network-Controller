@@ -426,6 +426,23 @@ def test_windows_downloads_nothing_during_a_game(feed, fence, report, road, ask)
     assert before[0] > 5 and after[0] > 5
 
 
+def test_mute_works_during_a_game(client, curls, fence):
+    """Игровой режим держит загрузки Windows, а глушилка живёт в помощнике. Раньше второй не мог поставить правило."""
+    assert fence.add_downloads()
+    result = client.apply([{"path": curls[0], "mute": True, "down": 0, "up": 0}])
+    assert result["muted"] and not result["errors"]
+    assert not reachable(curls[0]) and reachable(curls[1])
+    client.apply([])
+    assert reachable(curls[0])
+
+
+def test_filter_errors_have_words(report):
+    """Коды фильтра не влезают в обычное целое. Раньше вместо самой ошибки вылетала другая, непонятная."""
+    text = str(winapi.WinError("Правило не добавилось", 0x8032000C))
+    report(f"ошибка фильтра: {text}")
+    assert "0x8032000c" in text and len(text) > 50
+
+
 def test_woken_service_stops_at_once(feed, report):
     """Порт у загрузки может быть любой, поэтому службы ещё и останавливаются. Сколько они успеют скачать."""
     got = {}

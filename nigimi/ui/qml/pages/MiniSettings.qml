@@ -6,7 +6,11 @@ Item {
     id: tab
     readonly property int gap: Theme.gap
     readonly property bool strip: Settings.miniGame === "strip"
-    readonly property string spot: Settings.stripSpot || "t"
+    readonly property string spot: Overlay.spot
+    // пока человек настраивает, полоска лежит на экране по-настоящему и меняется на глазах
+    readonly property bool live: visible && Window.active
+    onLiveChanged: Overlay.edit(live)
+    Component.onDestruction: Overlay.edit(false)
 
     // --- живой пример ------------------------------------------------------------------
     Card {
@@ -27,10 +31,25 @@ Item {
                     GradientStop { position: 1; color: Theme.mix(Theme.bg, Theme.accent2, 0.05) }
                 }
             }
-            Label { anchors.centerIn: parent; text: Tr.s.strip_sample; color: Theme.alpha(Theme.text, 0.28); font.pixelSize: 13 }
+            Column {
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 20 }
+                spacing: 6
+                Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: Tr.s.strip_sample; color: Theme.alpha(Theme.text, 0.28); font.pixelSize: 13 }
+                Label {
+                    width: parent.width
+                    visible: Settings.miniVisible && tab.strip
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: Game.gameName === "" ? Tr.s.strip_no_game
+                        : (tab.spot === "off" ? Tr.f("strip_hidden", { key: Settings.hotkeyStrip || "–" })
+                                              : Tr.f("strip_now", { name: Game.gameName, spot: Tr.s["spot_" + tab.spot].toLowerCase() }))
+                    color: Game.gameName === "" ? Theme.dim : Theme.ok
+                    font.pixelSize: 13
+                }
+            }
             GameStrip {
                 sample: true
-                visible: Settings.miniVisible && tab.strip
+                visible: Settings.miniVisible && tab.strip && tab.spot !== "off"
                 x: tab.spot.indexOf("l") >= 0 ? 10 : (tab.spot.indexOf("r") >= 0 ? parent.width - width - 10 : (parent.width - width) / 2)
                 y: tab.spot[0] === "b" ? parent.height - height - 10 : 10
                 width: implicitWidth
@@ -42,7 +61,7 @@ Item {
         id: options
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         // высоту задаёт та карточка, которой нужно больше места
-        height: Math.max(how.implicitHeight + 24, 2 * right.padding + spots.height + chips.implicitHeight + note.implicitHeight + 28)
+        height: Math.max(how.implicitHeight + 24, 2 * right.padding + looks.height + chips.implicitHeight + note.implicitHeight + 28)
         spacing: tab.gap
         Card {
             id: left
@@ -76,35 +95,55 @@ Item {
             height: options.height
             enabled: Settings.miniVisible && tab.strip
             opacity: enabled ? 1 : 0.45
-            SpotPicker { id: spots; anchors { left: parent.left; top: parent.top } value: tab.spot; onPicked: (spot) => Overlay.pick(spot) }
+            SpotPicker { id: spots; anchors { left: parent.left; top: parent.top } width: Math.min(208, Math.round(right.width * 0.4)); height: looks.height; value: tab.spot; onPicked: (spot) => Overlay.tune("spot", spot) }
             Column {
                 id: looks
                 readonly property real names: Math.max(shape.implicitWidth, size.implicitWidth, fill.implicitWidth)
                 anchors { left: spots.right; leftMargin: 18; right: parent.right; top: parent.top }
+                height: 142  // одна и та же в обоих режимах, чтобы страница не прыгала
                 spacing: 6
+                Segmented {
+                    value: Overlay.auto
+                    options: [{ key: true, icon: "sparkles", text: Tr.s.strip_auto }, { key: false, icon: "sliders-horizontal", text: Tr.s.strip_hand }]
+                    onPicked: (key) => Overlay.setAuto(key)
+                }
+                Label {
+                    visible: Overlay.auto
+                    width: parent.width
+                    topPadding: 4
+                    text: Tr.s.strip_auto_text
+                    color: Theme.dim
+                    font.pixelSize: 13
+                    lineHeight: 1.15
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                }
                 Row {
+                    visible: !Overlay.auto
                     spacing: 10
                     Label { id: shape; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_shape; color: Theme.dim; font.pixelSize: 13 }
                     Segmented {
-                        value: Settings.stripColumn
+                        value: Overlay.column
                         options: [{ key: false, text: Tr.s.strip_row }, { key: true, text: Tr.s.strip_column }]
-                        onPicked: (key) => Settings.set("strip_column", key)
+                        onPicked: (key) => Overlay.tune("column", key)
                     }
                 }
                 Row {
+                    visible: !Overlay.auto
                     spacing: 10
                     Label { id: size; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_size; color: Theme.dim; font.pixelSize: 13 }
-                    NeonSlider { width: looks.width - looks.names - 10; from: 0.8; to: 1.8; stepSize: 0.05; value: Settings.stripScale; onMoved: Settings.set("strip_scale", value) }
+                    NeonSlider { width: looks.width - looks.names - 10; from: 0.8; to: 1.8; stepSize: 0.05; value: Overlay.zoom; onMoved: Overlay.tune("scale", value) }
                 }
                 Row {
+                    visible: !Overlay.auto
                     spacing: 10
                     Label { id: fill; width: looks.names; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.strip_back; color: Theme.dim; font.pixelSize: 13 }
-                    NeonSlider { width: looks.width - looks.names - 10; from: 0; to: 1; value: Settings.stripBack; onMoved: Settings.set("strip_back", value) }
+                    NeonSlider { width: looks.width - looks.names - 10; from: 0; to: 1; value: Overlay.back; onMoved: Overlay.tune("back", value) }
                 }
             }
             Flow {
                 id: chips
-                anchors { left: parent.left; right: parent.right; top: spots.bottom; topMargin: 14 }
+                anchors { left: parent.left; right: parent.right; top: looks.bottom; topMargin: 14 }
                 spacing: 7
                 Repeater {
                     model: ["fps", "low", "ping", "gpu", "vram", "cpu", "ram", "net", "clock"]

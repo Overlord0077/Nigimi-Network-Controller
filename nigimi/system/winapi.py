@@ -65,11 +65,13 @@ class WinError(OSError):
     """Ошибка Windows с понятным текстом."""
 
     def __init__(self, where: str, code: int):
-        text = ctypes.FormatError(code).strip() if WINDOWS else ""
-        super().__init__(code, f"{where}: {text} (код {code})")
+        # коды сетевого фильтра вида 0x8032000C больше обычного целого, и без перевода терялась сама ошибка
+        text = ctypes.FormatError(ctypes.c_int32(code).value).strip() if WINDOWS else ""
+        number = code if 0 <= code < 0x10000 else hex(code & 0xFFFFFFFF)
+        super().__init__(code, f"{where}: {text} (код {number})")
         self.where = where
         self.code = code
-        self.said = f"{text} ({code})" if text else ""
+        self.said = f"{text} ({number})" if text else ""
 
 
 def is_admin() -> bool:

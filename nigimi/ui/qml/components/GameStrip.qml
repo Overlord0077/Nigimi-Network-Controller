@@ -4,9 +4,9 @@ import QtQuick
 Item {
     id: root
     property bool sample: false
-    property real zoom: Settings.stripScale
-    readonly property bool column: Settings.stripColumn
-    readonly property real back: Settings.stripBack
+    property real zoom: Overlay.zoom
+    readonly property bool column: Overlay.column
+    readonly property real back: Overlay.back
     readonly property color lamp: Game.active ? Theme.ok : Theme.accent
     readonly property var demo: ({ fps: 143, fpsScreen: 60, fpsLow: 97, screenHertz: 60, ping: 28, loss: 0, toServer: true, gpu: 98,
                                    gpuTemp: 74, gpuUsed: 5.1, gpuTotal: 6, cpu: 61, ram: 78, down: 184000, up: 41000 })

@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import struct
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from ctypes import wintypes as w
@@ -83,7 +84,6 @@ CONDITION_APP = "d78e1e87-8644-4ea5-9437-d809ecefc971"
 CONDITION_USER = "af043a0a-b34d-4f86-979c-c90371af6e66"
 CONDITION_REMOTE_PORT = "c35a604d-d22b-4e1a-91b4-68f674ee674b"
 CONDITION_LOCAL_PORT = "0c1ba1af-5765-453f-af22-a8f791ac775b"
-SUBLAYER_KEY = "6e696769-6d69-4e47-9d01-6d7574650001"
 SESSION_DYNAMIC = 0x1
 ACTION_BLOCK = 0x1001
 TYPE_UINT8, TYPE_UINT16, TYPE_BLOB, TYPE_DESCRIPTOR = 1, 2, 12, 14
@@ -174,6 +174,9 @@ class Muter:
         self._api.FwpmFilterDeleteById0.argtypes = [w.HANDLE, ctypes.c_uint64]
         self._api.FwpmEngineClose0.argtypes = [w.HANDLE]
         self._engine = w.HANDLE()
+        # свой слой у каждого сеанса: игровой режим и сетевой помощник держат правила одновременно, а в чужой
+        # временный слой Windows ничего добавлять не даёт
+        self._layer = str(uuid.uuid4())
         self._rules: dict[str, list[int]] = {}
 
     @property
@@ -191,11 +194,11 @@ class Muter:
         if code:
             raise WinError("Фильтр Windows не открылся", code)
         layer = SUBLAYER()
-        layer.subLayerKey = GUID.of(SUBLAYER_KEY)
+        layer.subLayerKey = GUID.of(self._layer)
         layer.displayData = DISPLAY("Nigimi", "Глушилка")
         layer.weight = 0xFFFF
         code = self._api.FwpmSubLayerAdd0(engine, ctypes.byref(layer), None)
-        if code and code != 0x80320009:  # уже существует
+        if code:
             self._api.FwpmEngineClose0(engine)
             raise WinError("Слой фильтра не создан", code)
         self._engine = engine
@@ -268,7 +271,7 @@ class Muter:
                 rule = FILTER()
                 rule.displayData = DISPLAY("Nigimi", title)
                 rule.layerKey = GUID.of(layer)
-                rule.subLayerKey = GUID.of(SUBLAYER_KEY)
+                rule.subLayerKey = GUID.of(self._layer)
                 rule.weight.type = TYPE_UINT8
                 rule.weight.v.uint8 = 15
                 rule.numFilterConditions = len(conds)

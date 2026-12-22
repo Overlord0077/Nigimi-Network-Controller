@@ -122,14 +122,15 @@ class Game(QObject):
             winapi.keep_closed(games.rooms(found, self._library))
             if self.mode.active:
                 self.mode.keep()
-            return found
+            return found, self._detector.sure
 
         def failed(_error: Exception) -> None:
             self._looking = False
 
-        self._jobs.run(look, self._seen, failed)
+        self._jobs.run(look, lambda seen: self._seen(*seen), failed)
 
-    def _seen(self, found: tuple[int, str, str] | None) -> None:
+    def _seen(self, found: tuple[int, str, str] | None, sure: bool = True) -> None:
+        """sure: точно игра. Ради незнакомой программы во весь экран режим сам не включается, но полоска и FPS есть."""
         self._looking = False
         if found is None and self._current and self._misses < 1:
             self._misses += 1  # игра могла перезапуститься, ждём ещё один заход
@@ -142,7 +143,7 @@ class Game(QObject):
             self.changed.emit()
         if self._busy:
             return
-        if found and not self.mode.active and self._config["game_auto"] and found[1].lower() != self._declined:
+        if found and sure and not self.mode.active and self._config["game_auto"] and found[1].lower() != self._declined:
             self._switch(True, auto=True)
         elif not found:
             self._declined = ""

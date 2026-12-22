@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from . import winapi
 
 CURRENT = 0xFFFFFFFF
+STYLE, STYLE_EXTRA = -16, -20
+TITLE_BAR, THICK_FRAME = 0x00C00000, 0x00040000  # рамка обычного окна
+TOOL_WINDOW = 0x80
 INTERLACED = 0x2
 # Windows отбрасывает дробную часть: 59,94 Гц превращается в 59
 ROUND = {23: 24, 29: 30, 59: 60, 74: 75, 99: 100, 119: 120, 143: 144, 164: 165, 239: 240, 359: 360}
@@ -31,6 +34,10 @@ class DEVMODE(ctypes.Structure):
 class MONITORINFO(ctypes.Structure):
     _fields_ = [("cbSize", w.DWORD), ("rcMonitor", w.RECT), ("rcWork", w.RECT), ("dwFlags", w.DWORD),
                 ("szDevice", w.WCHAR * 32)]
+
+
+class CURSORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", w.DWORD), ("flags", w.DWORD), ("hCursor", ctypes.c_void_p), ("ptScreenPos", w.POINT)]
 
 
 @dataclass(frozen=True)
@@ -123,16 +130,63 @@ def front() -> tuple[int, int]:
     """Окно, с которым человек сейчас работает, и PID его программы."""
     winapi.user32.GetForegroundWindow.restype = w.HWND
     window = winapi.user32.GetForegroundWindow() or 0
+    if not window:
+        return 0, 0
+    # программы из Microsoft Store сидят в общей рамке Windows, а хозяин у вложенного окна
+    winapi.user32.FindWindowExW.restype = w.HWND
+    inner = winapi.user32.FindWindowExW(w.HWND(window), None, w.LPCWSTR("Windows.UI.Core.CoreWindow"), None)
+    return window, _owner(inner or window)
+
+
+def _owner(window: int) -> int:
     pid = w.DWORD()
-    if window:
-        winapi.user32.GetWindowThreadProcessId(w.HWND(window), ctypes.byref(pid))
-    return window, pid.value
+    winapi.user32.GetWindowThreadProcessId(w.HWND(window), ctypes.byref(pid))
+    return pid.value
+
+
+def _area(window: int) -> w.RECT:
+    area = w.RECT()
+    winapi.user32.GetWindowRect(w.HWND(window), ctypes.byref(area))
+    return area
 
 
 def size_of(window: int) -> tuple[int, int]:
-    area = w.RECT()
-    winapi.user32.GetWindowRect(w.HWND(window), ctypes.byref(area))
+    area = _area(window)
     return area.right - area.left, area.bottom - area.top
+
+
+def covers(window: int) -> bool:
+    """Окно без рамки закрыло весь монитор: так выглядят игры, видео на весь экран и снимок экрана."""
+    style = winapi.user32.GetWindowLongW(w.HWND(window), STYLE)
+    if style & TITLE_BAR == TITLE_BAR or style & THICK_FRAME:
+        return False
+    monitor, area = monitor_of(window), _area(window)
+    return monitor is not None and (area.left <= monitor.left and area.top <= monitor.top
+                                    and area.right >= monitor.right and area.bottom >= monitor.bottom)
+
+
+def windowed() -> set[int]:
+    """PID программ, у которых есть настоящее окно, пусть даже свёрнутое."""
+    found: set[int] = set()
+    kind = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
+
+    def note(window, _data) -> int:
+        if (winapi.user32.IsWindowVisible(w.HWND(window))
+                and not winapi.user32.GetWindowLongW(w.HWND(window), STYLE_EXTRA) & TOOL_WINDOW and all(size_of(window))):
+            found.add(_owner(window))
+        return 1
+
+    winapi.user32.EnumWindows(kind(note), 0)
+    return found
+
+
+def cursor() -> tuple[int, int] | None:
+    """Где стрелка мыши. None, если её не видно: игры прячут её, пока человек управляет героем."""
+    info = CURSORINFO()
+    info.cbSize = ctypes.sizeof(info)
+    if not winapi.user32.GetCursorInfo(ctypes.byref(info)) or not info.flags & 1:
+        return None
+    return info.ptScreenPos.x, info.ptScreenPos.y
 
 
 def pin(window: int, x: int, y: int) -> None:

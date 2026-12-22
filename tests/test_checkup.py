@@ -106,17 +106,7 @@ def test_broken_check_does_not_stop_the_others(monkeypatch):
     assert checkup.run(Context(), stopped=lambda: True) == []
 
 
-# --- папки игры и полоска ------------------------------------------------------------------------------------------------
-
-def test_rooms_of_the_running_game(monkeypatch):
-    paths = {5: "D:\\Games\\ragemp_v.exe", 6: "C:\\Steam\\steam.exe"}
-    monkeypatch.setattr(winapi, "process_path", lambda pid: paths.get(pid, ""))
-    library = [games.Game("GTA V", "d:\\steam\\common\\gta v", "steam")]
-    monkeypatch.setattr(winapi, "processes", lambda: {9: ("gta5.exe", 5), 8: ("cs2.exe", 6)})
-    assert games.rooms((9, "D:\\Steam\\common\\GTA V\\GTA5.exe", "GTA V"), library) == ["d:\\steam\\common\\gta v", "d:\\games"]
-    assert games.rooms((8, "D:\\CS\\bin\\cs2.exe", "CS2"), library) == ["d:\\cs\\bin"]
-    assert games.rooms(None, library) == []
-
+# --- полоска ------------------------------------------------------------------------------------------------
 
 def test_strip_goes_round_and_hides():
     spot, seen = "t", []

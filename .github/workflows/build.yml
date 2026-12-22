@@ -35,6 +35,9 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: python tools/fetch_bin.py
+      - name: Экран как у людей
+        # у сервера он 1024×768, полоска и окно на нём сжимаются
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: Тесты
         run: python -m pytest -q --durations=8 -s ${{ matrix.files }}
 

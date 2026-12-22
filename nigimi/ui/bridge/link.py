@@ -13,6 +13,7 @@ from .base import Jobs
 
 LOG = log.get("link")
 FIRST, AGAIN = 20_000, 120_000  # когда искать сервер игры: сразу после запуска и потом время от времени
+SELDOM = 300_000  # сервера всё нет, значит игра без сети: каждый раз ждём вдвое дольше, но не дольше этого
 
 
 class Link(QObject):
@@ -27,6 +28,7 @@ class Link(QObject):
         self._stats = stats
         self._game = game
         self._pid = 0
+        self._wait = FIRST
         self._server = ""
         self._ttl = 0
         self._stop = threading.Event()
@@ -50,6 +52,7 @@ class Link(QObject):
         self._pid = pid
         self._aim("", 0)
         self._timer.stop()
+        self._wait = FIRST
         if pid:
             self._timer.start(FIRST)
 
@@ -75,7 +78,8 @@ class Link(QObject):
                 return
             if found and found[0] != self._server:
                 self._aim(*found)
-            self._timer.start(AGAIN if self._server else FIRST)
+            self._wait = FIRST if self._server else min(2 * self._wait, SELDOM)
+            self._timer.start(AGAIN if self._server else self._wait)
 
         def fail(_error: Exception) -> None:
             if pid == self._pid:
