@@ -4,7 +4,7 @@
 Press the circle and the network and CPU go to your game. Quit the game and everything is back as it was.</p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.1/Nigimi_Setup.exe"><img src="docs/en/download.png" width="410" alt="Download Nigimi 3.1, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.2/Nigimi_Setup.exe"><img src="docs/en/download.png" width="410" alt="Download Nigimi 3.1, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="README.md">Русский</a></sub>
 </p>
 
@@ -16,7 +16,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 
 **Game mode.** Starts with your game or with one button. The CPU keeps a high clock, background programs give the CPU, memory and disk to the game, Windows updates stop, and cloud and torrent clients wait offline until you finish.
 
-**A strip over the game.** Game FPS and monitor FPS side by side, 1% lows, ping, GPU, CPU and memory. The mouse goes right through it, and you choose the place and the numbers. `Ctrl+Alt+M` moves it during the game.
+**A strip over the game.** Game FPS and monitor FPS side by side, 1% lows, ping, GPU, CPU and memory. The mouse goes right through it, and Nigimi finds a free spot for each game. You can also set it up by hand and watch it change right on the screen. `Ctrl+Alt+M` moves it during the game.
 
 **"Why it lags".** The game stuttered? Press `Ctrl+Alt+L`. Nigimi says what ran short: memory, video memory, disk, CPU or internet, and which program took it. After the game it shows the average FPS and the main cause of freezes.
 
@@ -65,7 +65,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.1/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.2/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow.
 
