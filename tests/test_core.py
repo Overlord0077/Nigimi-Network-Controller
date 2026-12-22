@@ -57,12 +57,13 @@ def test_journal_keeps_first_state():
     assert len(Journal().entries()) == 1
 
 
-def test_journal_is_trimmed():
+def test_journal_is_trimmed(monkeypatch):
+    monkeypatch.setattr("nigimi.core.journal.KEEP", 20)
     journal = Journal()
-    for i in range(260):
+    for i in range(30):
         journal.close(journal.open("tweak", f"k{i}", before=None))
     keep = journal.open("dns", "main", before={})
     for i in range(10):
         journal.close(journal.open("tweak", f"z{i}", before=None))
-    assert len(journal.entries()) <= 201
+    assert len(journal.entries()) <= 21
     assert journal.active("dns", "main")["id"] == keep

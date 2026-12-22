@@ -108,6 +108,32 @@ def process_path(pid: int) -> str:
         kernel32.CloseHandle(handle)
 
 
+def file_title(path: str) -> str:
+    """Название программы из свойств файла: «Google Chrome» вместо chrome.exe."""
+    if not WINDOWS or not path:
+        return ""
+    version = ctypes.WinDLL("version")
+    size = version.GetFileVersionInfoSizeW(ctypes.c_wchar_p(path), None)
+    if not size:
+        return ""
+    data = ctypes.create_string_buffer(size)
+    if not version.GetFileVersionInfoW(ctypes.c_wchar_p(path), 0, size, data):
+        return ""
+    pointer, length = ctypes.c_void_p(), ctypes.c_uint()
+    if not version.VerQueryValueW(data, "\\VarFileInfo\\Translation", ctypes.byref(pointer), ctypes.byref(length)):
+        return ""
+    if length.value < 4:
+        return ""
+    lang, page = ctypes.cast(pointer, ctypes.POINTER(ctypes.c_uint16 * 2)).contents
+    for field in ("FileDescription", "ProductName"):
+        query = f"\\StringFileInfo\\{lang:04x}{page:04x}\\{field}"
+        if version.VerQueryValueW(data, query, ctypes.byref(pointer), ctypes.byref(length)) and length.value > 1:
+            text = ctypes.wstring_at(pointer.value).strip()
+            if text:
+                return text[:60]
+    return ""
+
+
 def system_exe(name: str) -> str:
     """Полный путь к системной утилите: программа с правами администратора не должна искать её в PATH."""
     root = os.environ.get("SystemRoot", r"C:\Windows")

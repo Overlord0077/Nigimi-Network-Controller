@@ -1,0 +1,521 @@
+"""Твики, очистка, утилиты, DNS и откат."""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime
+
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+
+from ...core import log
+from ...core.config import Config
+from ...core.i18n import tr
+from ...net import dns
+from ...system import cleanup, power, tools, tweaks
+from ..models import DictListModel
+from .base import Jobs, short
+
+LOG = log.get("system")
+
+
+class Tweaks(QObject):
+    changed = Signal()
+    toast = Signal(str, str)
+
+    def __init__(self, jobs: Jobs, journal, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._jobs = jobs
+        self._journal = journal
+        self._box = tweaks.TweakBox(journal)
+        self._loaded = False
+        self._items = DictListModel({"key": "", "group": "", "icon": "", "state": "off", "busy": False,
+                                     "recommended": False, "reboot": False, "relogin": False, "ours": False},
+                                    "key", self)
+
+    @Slot()
+    def refresh(self) -> None:
+        def look() -> list[dict]:
+            rows = []
+            for tweak in tweaks.fitting():
+                try:
+                    state = tweak.state()
+                except OSError:
+                    LOG.exception("Состояние %s не прочиталось", tweak.key)
+                    continue
+                rows.append({"key": tweak.key, "group": tweak.group, "icon": tweak.icon, "state": state,
+                             "recommended": tweak.recommended, "reboot": tweak.reboot, "relogin": tweak.relogin,
+                             "ours": self._journal.active("tweak", tweak.key) is not None})
+            return rows
+
+        self._jobs.run(look, self._took)
+
+    def _took(self, rows: list[dict]) -> None:
+        busy = {row["key"] for row in self._items.rows() if row["busy"]}
+        self._items.reset([{**row, "busy": row["key"] in busy} for row in rows])
+        self._loaded = True
+        self.changed.emit()
+
+    @Slot(str, bool)
+    def set(self, key: str, on: bool) -> None:
+        self._items.update(key, busy=True)
+
+        def finish(state: str) -> None:
+            self._items.update(key, busy=False, state=state, ours=self._journal.active("tweak", key) is not None)
+            row = self._items.find(key) or {}
+            text = tr("tweak_done_on" if on else "tweak_done_off", name=tr(f"tw_{key}"))
+            if row.get("reboot"):
+                text += ". " + tr("need_reboot")
+            elif row.get("relogin"):
+                text += ". " + tr("need_relogin")
+            self.toast.emit("ok", text)
+            self.changed.emit()
+
+        def fail(error: Exception) -> None:
+            self._items.update(key, busy=False)
+            self.toast.emit("bad", tr("tweak_fail", name=tr(f"tw_{key}"), error=short(error)))
+            self.refresh()
+
+        self._jobs.run(lambda: self._box.set(key, on), finish, fail)
+
+    @Slot()
+    def applyRecommended(self) -> None:
+        """Включает советуемые твики по очереди, каждый со своей проверкой."""
+        wanted = [row["key"] for row in self._items.rows() if row["recommended"] and row["state"] != "on"]
+        if not wanted:
+            self.toast.emit("info", tr("tweak_all_done"))
+            return
+        for key in wanted:
+            self._items.update(key, busy=True)
+
+        def work() -> list[str]:
+            failed = []
+            for key in wanted:
+                try:
+                    self._box.set(key, True)
+                except Exception:  # noqa: BLE001
+                    LOG.exception("Твик %s не включился", key)
+                    failed.append(key)
+            return failed
+
+        def finish(failed: list[str]) -> None:
+            for key in wanted:
+                self._items.update(key, busy=False)
+            self.toast.emit("warn" if failed else "ok",
+                            tr("tweak_batch", done=len(wanted) - len(failed), all=len(wanted)))
+            self.refresh()
+
+        self._jobs.run(work, finish)
+
+    def undo(self, entry: dict) -> None:
+        self._box.undo(entry)
+
+    items = Property(QObject, lambda self: self._items, constant=True)
+    loaded = Property(bool, lambda self: self._loaded, notify=changed)
+    onCount = Property(int, lambda self: sum(row["state"] == "on" for row in self._items.rows()), notify=changed)
+    todoCount = Property(int, lambda self: sum(row["recommended"] and row["state"] != "on"
+                                               for row in self._items.rows()), notify=changed)
+
+
+class Cleanup(QObject):
+    changed = Signal()
+    toast = Signal(str, str)
+
+    def __init__(self, jobs: Jobs, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._jobs = jobs
+        self._busy = ""
+        self._scanned = False
+        self._known = {item.key: item for item in cleanup.items()}
+        self._items = DictListModel({"key": "", "icon": "", "size": 0.0, "files": 0, "checked": True, "state": "",
+                                     "confirm": False}, "key", self)
+        self._items.reset([{"key": item.key, "icon": item.icon, "checked": item.checked, "confirm": item.confirm}
+                           for item in self._known.values()])
+
+    def _rows(self) -> list[dict]:
+        return self._items.rows()
+
+    @Slot()
+    def scan(self) -> None:
+        if self._busy:
+            return
+        self._busy = "scan"
+        for row in self._rows():
+            self._items.update(row["key"], state="scan")
+        self.changed.emit()
+        left = set(self._known)
+
+        def took(key: str, size: int, files: int) -> None:
+            self._items.update(key, size=float(size), files=files, state="")
+            left.discard(key)
+            if not left:
+                self._busy, self._scanned = "", True
+            self.changed.emit()
+
+        for key, item in self._known.items():
+            self._jobs.run(lambda item=item: cleanup.scan(item), lambda r, key=key: took(key, *r),
+                           lambda _e, key=key: took(key, 0, 0))
+
+    @Slot(str)
+    def toggle(self, key: str) -> None:
+        row = self._items.find(key)
+        if row:
+            self._items.update(key, checked=not row["checked"])
+            self.changed.emit()
+
+    @Slot()
+    def clean(self) -> None:
+        wanted = [row["key"] for row in self._rows() if row["checked"] and row["files"]]
+        if self._busy or not wanted:
+            return
+        self._busy = "clean"
+        for key in wanted:
+            self._items.update(key, state="clean")
+        self.changed.emit()
+
+        def work() -> tuple[int, int]:
+            total = held = 0
+            for key in wanted:
+                freed, _done, busy = cleanup.clean(self._known[key])
+                total += freed
+                held += busy
+                self._jobs.ui(lambda key=key: self._items.update(key, state="done"))
+            return total, held
+
+        def finish(result: tuple[int, int]) -> None:
+            self._busy = ""
+            total, held = result
+            text = tr("clean_done", size=human(total))
+            self.toast.emit("ok", text + (". " + tr("clean_held", n=held) if held else ""))
+            self.scan()
+
+        def fail(error: Exception) -> None:
+            self._busy = ""
+            self.toast.emit("bad", short(error))
+            self.scan()
+
+        self._jobs.run(work, finish, fail)
+
+    items = Property(QObject, lambda self: self._items, constant=True)
+    busy = Property(str, lambda self: self._busy, notify=changed)
+    scanned = Property(bool, lambda self: self._scanned, notify=changed)
+    total = Property(float, lambda self: sum(row["size"] for row in self._rows() if row["checked"]), notify=changed)
+    binChecked = Property(bool, lambda self: any(row["confirm"] and row["checked"] and row["files"]
+                                                 for row in self._rows()), notify=changed)
+
+
+def human(size: float) -> str:
+    for unit, step in (("u_gb", 1024 ** 3), ("u_mb", 1024 ** 2), ("u_kb", 1024)):
+        if size >= step:
+            value = size / step
+            return f"{value:.1f}".replace(".", tr("decimal_point")) + " " + tr(unit)
+    return f"{int(size)} {tr('u_b')}"
+
+
+class Tools(QObject):
+    changed = Signal()
+    toast = Signal(str, str)
+
+    def __init__(self, jobs: Jobs, journal, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._jobs = jobs
+        self._journal = journal
+        self._items = DictListModel({"key": "", "icon": "", "danger": False, "busy": False}, "key", self)
+        self._items.reset([{"key": tool.key, "icon": tool.icon, "danger": tool.danger} for tool in tools.TOOLS])
+        self._plans = DictListModel({"key": "", "name": "", "current": False}, "key", self)
+
+    @Slot(str)
+    def run(self, key: str) -> None:
+        row = self._items.find(key)
+        if not row or row["busy"]:
+            return
+        self._items.update(key, busy=True)
+
+        def finish(text: str) -> None:
+            self._items.update(key, busy=False)
+            self.toast.emit("ok", text)
+
+        def fail(error: Exception) -> None:
+            self._items.update(key, busy=False)
+            self.toast.emit("bad", short(error))
+
+        self._jobs.run(tools.BY_KEY[key].job, finish, fail)
+
+    @Slot()
+    def refreshPlans(self) -> None:
+        def look() -> list[dict]:
+            now = power.active()
+            return [{"key": scheme, "name": power.name(scheme), "current": scheme == now} for scheme in power.schemes()]
+
+        self._jobs.run(look, self._plans.reset)
+
+    @Slot(str)
+    def setPlan(self, key: str) -> None:
+        def work() -> None:
+            before = power.snapshot()
+            power.boost() if key == "max" else power.activate(key)
+            self._journal.open("power", "plan", before, name=power.name(power.active()))
+
+        def finish(_result) -> None:
+            self.refreshPlans()
+            self.toast.emit("ok", tr("plan_done"))
+
+        self._jobs.run(work, finish, lambda e: self.toast.emit("bad", short(e)))
+
+    items = Property(QObject, lambda self: self._items, constant=True)
+    plans = Property(QObject, lambda self: self._plans, constant=True)
+
+
+class Dns(QObject):
+    changed = Signal()
+    toast = Signal(str, str)
+
+    def __init__(self, config: Config, jobs: Jobs, journal, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._config = config
+        self._jobs = jobs
+        self._journal = journal
+        self._busy = ""
+        self._card = ""
+        self._now: list[str] = []
+        self._manual = False
+        self._servers = DictListModel({"key": "", "name": "", "address": "", "ms": -1.0, "loss": 0.0,
+                                       "measured": False, "current": False, "best": False}, "key", self)
+        self._fill()
+
+    def _fill(self) -> None:
+        known = {row["key"]: row for row in self._servers.rows()}
+        rows = [{"key": "auto", "name": tr("dns_auto"), "address": tr("dns_auto_text")}]
+        rows += [{"key": s.key, "name": s.name, "address": ", ".join(s.v4)} for s in dns.SERVERS]
+        custom = self._config["dns_custom"]
+        if custom:
+            rows.append({"key": "custom", "name": tr("dns_custom"), "address": custom})
+        for row in rows:
+            old = known.get(row["key"], {})
+            row.update({k: old[k] for k in ("ms", "loss", "measured", "best") if k in old})
+            row["current"] = row["key"] == self._current_key()
+        self._servers.reset(rows)
+
+    def _current_key(self) -> str:
+        if not self._manual:
+            return "auto"
+        for server in dns.SERVERS:
+            if self._now and self._now[0] in server.v4:
+                return server.key
+        return "custom" if self._config["dns_custom"] else ""
+
+    @Slot()
+    def refresh(self) -> None:
+        def look() -> tuple[str, list[str], bool]:
+            card = dns.adapter()
+            return card, dns.current(card), bool(dns.manual(card)["v4"])
+
+        self._jobs.run(look, self._took, lambda e: self.toast.emit("warn", short(e)))
+
+    def _took(self, result: tuple[str, list[str], bool]) -> None:
+        self._card, self._now, self._manual = result
+        self._fill()
+        self.changed.emit()
+
+    @Slot()
+    def measure(self) -> None:
+        if self._busy:
+            return
+        self._busy = "measure"
+        self.changed.emit()
+        targets = {row["key"]: row["address"].split(",")[0].strip() for row in self._servers.rows()
+                   if row["key"] != "auto"}
+        if not self._manual and self._now:
+            targets["auto"] = self._now[0]
+
+        def finish(result: dict[str, tuple[float, float]]) -> None:
+            self._busy = ""
+            good = {key: ms for key, (ms, loss) in result.items() if ms >= 0 and loss < 20}
+            best = min(good, key=good.get) if good else ""
+            for key, (ms, loss) in result.items():
+                self._servers.update(key, ms=ms, loss=loss, measured=True, best=key == best)
+            self.changed.emit()
+            if not good:
+                self.toast.emit("bad", tr("dns_no_answer"))
+
+        def fail(error: Exception) -> None:
+            self._busy = ""
+            self.changed.emit()
+            self.toast.emit("bad", short(error))
+
+        self._jobs.run(lambda: dns.measure_all(targets), finish, fail)
+
+    @Slot(str)
+    def apply(self, key: str) -> None:
+        row = self._servers.find(key)
+        if self._busy or row is None:
+            return
+        server = next((s for s in dns.SERVERS if s.key == key), None)
+        self._busy = key
+        self.changed.emit()
+
+        def work() -> None:
+            card = dns.adapter()
+            if key == "auto":
+                entry = self._journal.active("dns", card)
+                dns.restore(card, {"v4": [], "v6": []})
+                if entry and not entry["before"].get("v4"):
+                    self._journal.close(entry["id"])
+                return
+            address = dns.valid(row["address"])
+            v4 = [a for a in address if ":" not in a]
+            v6 = list(server.v6) if server else [a for a in address if ":" in a]
+            fresh = self._journal.active("dns", card) is None
+            ident = self._journal.open("dns", card, dns.manual(card), name=row["name"])
+            try:
+                dns.apply(card, v4, v6)
+            except Exception:
+                if fresh:
+                    self._journal.drop(ident)
+                raise
+
+        def finish(_result) -> None:
+            self._busy = ""
+            self.toast.emit("ok", tr("dns_done", name=row["name"]))
+            self.refresh()
+
+        def fail(error: Exception) -> None:
+            self._busy = ""
+            self.toast.emit("bad", tr("dns_fail", error=short(error)))
+            self.refresh()
+
+        self._jobs.run(work, finish, fail)
+
+    @Slot(str, result=bool)
+    def setCustom(self, text: str) -> bool:
+        try:
+            address = dns.valid(text)
+        except ValueError:
+            return False
+        if not any(":" not in a for a in address):
+            return False
+        self._config["dns_custom"] = ", ".join(address)
+        self._fill()
+        self.changed.emit()
+        return True
+
+    servers = Property(QObject, lambda self: self._servers, constant=True)
+    busy = Property(str, lambda self: self._busy, notify=changed)
+    now = Property(str, lambda self: ", ".join(self._now), notify=changed)
+
+
+class Rollback(QObject):
+    """Страница «Откат»: что изменено и как это вернуть."""
+
+    changed = Signal()
+    reverted = Signal()
+    toast = Signal(str, str)
+
+    def __init__(self, jobs: Jobs, journal, tweak_box: Tweaks, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._jobs = jobs
+        self._journal = journal
+        self._tweaks = tweak_box
+        self._busy = False
+        self._items = DictListModel({"id": "", "kind": "", "icon": "", "title": "", "detail": "", "when": "",
+                                     "active": False, "busy": False}, "id", self)
+        self._delay = QTimer(self)
+        self._delay.setSingleShot(True)
+        self._delay.setInterval(60)
+        self._delay.timeout.connect(self._fill)
+        journal.listen(lambda: jobs.ui(self._delay.start))
+        self._fill()
+
+    @staticmethod
+    def _describe(entry: dict) -> tuple[str, str, str]:
+        kind, key = entry["kind"], entry["key"]
+        if kind == "tweak":
+            tweak = tweaks.BY_KEY.get(key)
+            return (tweak.icon if tweak else "sliders-horizontal"), tr(f"tw_{key}"), tr("rb_tweak")
+        if kind == "dns":
+            before = ", ".join(entry["before"].get("v4", [])) or tr("dns_auto")
+            return "waypoints", f"DNS: {entry.get('name', '')}", tr("rb_was", value=before)
+        if kind == "power":
+            return "zap", tr("rb_plan"), entry.get("name", "")
+        return "swords", tr("nav_game"), tr("rb_session")
+
+    def _fill(self) -> None:
+        rows = []
+        for entry in self._journal.entries()[:60]:
+            icon, title, detail = self._describe(entry)
+            moment = datetime.fromtimestamp(entry.get("time", time.time()))
+            today = moment.date() == datetime.now().date()
+            rows.append({"id": entry["id"], "kind": entry["kind"], "icon": icon, "title": title, "detail": detail,
+                         "when": moment.strftime("%H:%M") if today else moment.strftime("%d.%m %H:%M"),
+                         "active": entry["active"]})
+        rows.sort(key=lambda row: not row["active"])
+        self._items.reset(rows)
+        self.changed.emit()
+
+    def _undo(self, entry: dict) -> None:
+        kind = entry["kind"]
+        if kind == "tweak":
+            self._tweaks.undo(entry)
+            return
+        if kind == "dns":
+            dns.restore(entry["key"], entry["before"])
+        elif kind == "power":
+            power.restore(entry["before"])
+        else:
+            return  # игровой режим возвращает свои настройки сам
+        self._journal.close(entry["id"])
+
+    @Slot(str)
+    def revert(self, ident: str) -> None:
+        entry = next((e for e in self._journal.entries(only_active=True) if e["id"] == ident), None)
+        if entry is None:
+            return
+        self._items.update(ident, busy=True)
+
+        def finish(_result) -> None:
+            self.toast.emit("ok", tr("rb_done"))
+            self.reverted.emit()
+
+        def fail(error: Exception) -> None:
+            self._items.update(ident, busy=False)
+            self.toast.emit("bad", tr("rb_fail", error=short(error)))
+
+        self._jobs.run(lambda: self._undo(entry), finish, fail)
+
+    @Slot()
+    def revertAll(self) -> None:
+        self._busy = True
+        self.changed.emit()
+
+        def work() -> int:
+            return undo_everything(self._journal, self._undo)
+
+        def finish(failed: int) -> None:
+            self._busy = False
+            self.toast.emit("warn" if failed else "ok", tr("rb_part", n=failed) if failed else tr("rb_all"))
+            self.changed.emit()
+            self.reverted.emit()
+
+        self._jobs.run(work, finish)
+
+    items = Property(QObject, lambda self: self._items, constant=True)
+    activeCount = Property(int, lambda self: sum(r["active"] and r["kind"] != "session" for r in self._items.rows()),
+                           notify=changed)
+    busy = Property(bool, lambda self: self._busy, notify=changed)
+
+
+def undo_everything(journal, undo) -> int:
+    """Возвращает все изменения. Сколько не вышло."""
+    failed = 0
+    for entry in journal.entries(only_active=True):
+        if entry["kind"] == "session":
+            continue
+        try:
+            undo(entry)
+        except Exception:  # noqa: BLE001
+            LOG.exception("Не вернулось: %s %s", entry["kind"], entry["key"])
+            failed += 1
+    try:
+        power.remove_ours()
+    except OSError:
+        LOG.exception("План питания не удалился")
+    return failed
