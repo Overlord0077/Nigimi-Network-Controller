@@ -1,0 +1,13 @@
+Nigimi uses Qt 6 and Qt for Python (PySide6 Essentials, shiboken6)
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+They are used under the GNU Lesser General Public License version 3.
+The text of the LGPLv3 and of the GPLv3 it refers to is in WinDivert-LGPL-GPL.txt
+in this folder, and at https://www.gnu.org/licenses/lgpl-3.0.html
+
+The libraries are not modified. They are installed as separate files in the
+"app\PySide6" and "app\shiboken6" folders next to the program, so you can
+replace them with your own build of the same version.
+
+Source code: https://download.qt.io/official_releases/QtForPython/pyside6/
+             https://download.qt.io/official_releases/qt/
