@@ -158,7 +158,7 @@ def test_limit_applies_to_running_download(client, curls, report, down):
     limited, _ = curls
     rate = 500 * KB
     client.watch(True)
-    thread = threading.Thread(target=fetch, args=(limited, down, 22))
+    thread = threading.Thread(target=fetch, args=(limited, down, 20, "--limit-rate", "8M"))
     thread.start()
     time.sleep(5)
     client.apply([{"path": limited, "down": rate}])
@@ -222,4 +222,4 @@ def test_speed_counter(client, curls, report):
     speeds = [app["down"] for event in client.events if event.get("ev") == "rates"
               for app in event["apps"] if app["path"].lower() == limited.lower()]
     report(f"счётчик скорости: файл {size / 1e6:.1f} МБ, насчитано {sum(speeds) / 1e6:.1f} МБ, по секундам {speeds}")
-    assert size * 0.9 < sum(speeds) < size * 1.25
+    assert size * 0.85 < sum(speeds) < size * 1.15
