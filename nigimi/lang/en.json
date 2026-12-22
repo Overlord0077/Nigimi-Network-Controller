@@ -97,5 +97,6 @@
  "pick_title": "Pick an app", "pick_filter": "Apps",
  "hi_title": "Welcome", "hi_text": "Nigimi helps your game: it holds back the network and background apps, then puts everything back.", "hi_theme": "Pick a color", "hi_tray": "The cross hides the window to the tray, next to the clock. To quit, use the icon there.", "hi_go": "Let's go",
  "crash_restored": "Nigimi closed unexpectedly last time. The game mode settings are back to normal",
- "need_admin": "Nigimi needs administrator rights: without them Windows does not allow control of the network and power.\n\nStart it again and press Yes."
+ "need_admin": "Nigimi needs administrator rights: without them Windows does not allow control of the network and power.\n\nStart it again and press Yes.",
+  "err_offline": "No internet connection", "err_dns_dead": "Sites do not open through this DNS, the previous one is back", "err_engine_start": "The network helper did not start", "err_engine_silent": "The network helper did not answer", "err_engine": "Network helper error", "err_closing": "The program is closing"
 }

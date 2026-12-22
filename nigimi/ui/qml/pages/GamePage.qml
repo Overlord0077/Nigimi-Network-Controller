@@ -49,7 +49,7 @@ Item {
             id: stepsHead
             width: parent.width
             height: 28
-            Label { anchors.verticalCenter: parent.verticalCenter; text: Tr.s.game_does; strong: true; font.pixelSize: 16 }
+            Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.s.game_does; strong: true; font.pixelSize: 16 }
             Chip {
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                 icon: Game.gameName !== "" ? "gamepad-2" : "moon-star"
@@ -101,7 +101,7 @@ Item {
         readonly property bool done: Game.benchState === "done"
         readonly property bool going: Game.benchState === "running"
 
-        Label { id: benchHead; height: 28; text: Tr.s.bench_title; strong: true; font.pixelSize: 16 }
+        Label { id: benchHead; anchors.left: parent.left; height: 28; text: Tr.s.bench_title; strong: true; font.pixelSize: 16 }
 
         Column {
             visible: !bench.done && !bench.going
@@ -113,6 +113,7 @@ Item {
                 Row {
                     required property string modelData
                     required property int index
+                    width: parent.width
                     spacing: 12
                     Rectangle {
                         width: 24; height: 24; radius: 12
@@ -143,6 +144,7 @@ Item {
             anchors { left: parent.left; right: parent.right; top: benchHead.bottom; topMargin: 8 }
             spacing: 10
             Row {
+                width: parent.width
                 spacing: 12
                 Icon {
                     anchors.verticalCenter: parent.verticalCenter
@@ -229,7 +231,7 @@ Item {
             id: gamesHead
             width: parent.width
             height: 28
-            Label { anchors.verticalCenter: parent.verticalCenter; text: Tr.f("games_title", { n: Game.gameCount }); strong: true; font.pixelSize: 15 }
+            Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.f("games_title", { n: Game.gameCount }); strong: true; font.pixelSize: 15 }
             NeonButton { anchors { right: parent.right; rightMargin: -8; verticalCenter: parent.verticalCenter } kind: "quiet"; compact: true; icon: "plus"; text: Tr.s.dash_add; onClicked: App.pickProgram("game") }
         }
         ListView {
@@ -248,7 +250,7 @@ Item {
                 width: ListView.view.width - 8
                 height: 38
                 HoverHandler { id: over }
-                AppIcon { id: pic; size: 24; path: row.path; anchors.verticalCenter: parent.verticalCenter }
+                AppIcon { id: pic; size: 24; path: row.path; anchors { left: parent.left; verticalCenter: parent.verticalCenter } }
                 Label { anchors { left: pic.right; leftMargin: 12; right: tail.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: row.name; font.pixelSize: 13; font.weight: Font.Medium }
                 Row {
                     id: tail
@@ -274,7 +276,7 @@ Item {
             id: backHead
             width: parent.width
             height: 28
-            Label { anchors.verticalCenter: parent.verticalCenter; text: Tr.s.back_title; strong: true; font.pixelSize: 15 }
+            Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.s.back_title; strong: true; font.pixelSize: 15 }
             NeonButton { anchors { right: parent.right; rightMargin: -8; verticalCenter: parent.verticalCenter } kind: "quiet"; compact: true; icon: "plus"; text: Tr.s.dash_add; onClicked: App.pickProgram("background") }
         }
         ListView {
@@ -294,7 +296,7 @@ Item {
                 required property int count
                 width: ListView.view.width - 8
                 height: 42
-                AppIcon { id: pic2; size: 24; path: prog.path; anchors.verticalCenter: parent.verticalCenter }
+                AppIcon { id: pic2; size: 24; path: prog.path; anchors { left: parent.left; verticalCenter: parent.verticalCenter } }
                 Label { anchors { left: pic2.right; leftMargin: 12; right: ctl.left; rightMargin: 8; verticalCenter: parent.verticalCenter } text: prog.name; font.pixelSize: 13; font.weight: Font.Medium }
                 Row {
                     id: ctl

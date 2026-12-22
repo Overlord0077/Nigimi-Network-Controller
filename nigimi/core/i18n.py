@@ -49,5 +49,7 @@ def current() -> str:
 def tr(key: str, **values: object) -> str:
     text = table(_current).get(key, key)
     for name, value in values.items():
-        text = text.replace("{" + name + "}", str(value))
+        # в арабском чужие слова и числа держим отдельно, иначе «3.0.0-beta.1» перевернётся
+        value = f"\u2068{value}\u2069" if _current in RTL else str(value)
+        text = text.replace("{" + name + "}", value)
     return text

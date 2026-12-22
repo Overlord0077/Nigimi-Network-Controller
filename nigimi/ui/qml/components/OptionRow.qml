@@ -14,7 +14,7 @@ Item {
     height: Math.max(58, words.implicitHeight + 22)
     opacity: enabled ? 1 : 0.5
 
-    IconBox { id: box; visible: root.icon !== ""; anchors.verticalCenter: parent.verticalCenter; icon: root.icon; tone: root.tone; lit: root.lit; size: 36 }
+    IconBox { id: box; visible: root.icon !== ""; anchors { left: parent.left; verticalCenter: parent.verticalCenter } icon: root.icon; tone: root.tone; lit: root.lit; size: 36 }
     Column {
         id: words
         anchors { left: box.visible ? box.right : parent.left; leftMargin: box.visible ? 14 : 0; right: slot.left; rightMargin: 18; verticalCenter: parent.verticalCenter }

@@ -91,11 +91,12 @@
  "set_autostart": "Mit Windows starten", "set_autostart_text": "Ohne Fenster und ohne Rückfrage", "set_hidden": "Direkt im Infobereich öffnen", "set_hidden_text": "Ein Klick auf das Symbol zeigt das Fenster",
  "set_stealth": "Tarnmodus", "set_stealth_text": "Kein Symbol. Ein Tastenkürzel öffnet das Fenster", "set_stealth_on": "Kein Symbol. Öffnen: {key} oder Verknüpfung", "set_stealth_nokey": "Kein Symbol, kein Kürzel. Öffnen: Verknüpfung",
  "set_keep": "Limits merken", "set_keep_text": "Netzregeln gelten auch nach einem Neustart", "set_updates": "Nach Updates suchen", "set_version": "Version {v}", "set_check": "Suchen", "set_get": "Laden",
- "set_report": "Fehler melden", "set_logs": "Protokoll", "set_language": "Sprache", "set_motion": "Animationen", "set_motion_text": "Aus, wenn jedes Bild zählt", "set_mini_text": "Ping und Last über anderen Fenstern",
+ "set_report": "Fehler melden", "set_logs": "Protokoll", "set_language": "Sprache", "set_motion": "Animationen", "set_motion_text": "Aus, wenn jedes Bild zählt", "set_mini_text": "Ping und Last im Blick",
  "set_foot": "Nigimi {v}. Kostenlos, sammelt keine Daten", "autostart_fail": "Autostart ließ sich nicht umschalten: {error}",
  "key_show": "Fenster zeigen", "key_game": "Spielmodus", "key_free": "Limits aufheben", "key_press": "Tasten drücken", "key_none": "Nicht belegt", "key_tip": "Klicken und drücken. Rücktaste löscht", "key_taken": "Von anderem Programm belegt", "key_bad": "Strg, Alt, Umschalt oder Win nötig",
  "pick_title": "Programm wählen", "pick_filter": "Programme",
  "hi_title": "Willkommen", "hi_text": "Nigimi hilft deinem Spiel: Es bremst Netz und Hintergrundprogramme und stellt danach alles zurück.", "hi_theme": "Wähle eine Farbe", "hi_tray": "Das Kreuz versteckt das Fenster im Infobereich neben der Uhr. Beenden geht über das Symbol dort.", "hi_go": "Los geht's",
  "crash_restored": "Nigimi wurde zuletzt unerwartet beendet. Die Spielmodus-Einstellungen sind zurückgestellt",
- "need_admin": "Nigimi braucht Administratorrechte: Ohne sie lässt Windows Netz und Energie nicht steuern.\n\nStarte es noch einmal und drücke «Ja»."
+ "need_admin": "Nigimi braucht Administratorrechte: Ohne sie lässt Windows Netz und Energie nicht steuern.\n\nStarte es noch einmal und drücke «Ja».",
+  "err_offline": "Keine Internetverbindung", "err_dns_dead": "Über diesen DNS öffnen sich keine Seiten, der vorherige ist zurück", "err_engine_start": "Der Netzwerkhelfer ist nicht gestartet", "err_engine_silent": "Der Netzwerkhelfer hat nicht geantwortet", "err_engine": "Fehler im Netzwerkhelfer", "err_closing": "Das Programm wird beendet"
 }

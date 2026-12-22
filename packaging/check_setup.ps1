@@ -5,9 +5,20 @@ $fails = 0
 function Check($name, $ok, $note = "") {
     if ($ok) { Write-Host "  ok    $name $note" } else { Write-Host "  ПЛОХО $name $note"; $script:fails++ }
 }
-function Run($file, $arguments) {
-    $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru -Wait
+function Run($file, $arguments, $seconds = 240) {
+    # -Wait дождался бы и программы, которую открыл установщик, поэтому следим только за ним самим
+    $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
+    $null = $p.Handle
+    if (-not $p.WaitForExit($seconds * 1000)) {
+        Write-Host "  не дождалась: $file"
+        $p.Kill()
+        return -1
+    }
     return $p.ExitCode
+}
+function Left($folder) {
+    # для несуществующей папки Get-ChildItem -Recurse обошёл бы всю родительскую
+    if (Test-Path $folder) { "осталось: " + ((Get-ChildItem $folder -Recurse | Select-Object -First 5 | ForEach-Object Name) -join ", ") }
 }
 $app = "$env:ProgramFiles\Nigimi\Nigimi.exe"
 $oldKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Nigimi_is1"
@@ -17,7 +28,15 @@ if ($OldSetup) {
     Run $OldSetup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" | Out-Null
     $folder = (Get-ItemProperty $oldKey -ErrorAction SilentlyContinue).InstallLocation
     Write-Host "  папка: $folder"
-    if ($folder) { Get-ChildItem $folder | ForEach-Object { Write-Host "    $($_.Name) $($_.Length)" } }
+    if ($folder) {
+        Get-ChildItem $folder | ForEach-Object { Write-Host "    $($_.Name) $($_.Length)" }
+        # обычный случай: старая программа открыта, когда ставят новую
+        if (-not (Get-Process | Where-Object { $_.Path -like "$folder*" })) {
+            Get-ChildItem $folder -Filter *.exe | Where-Object Name -notlike "unins*" | Select-Object -First 1 | ForEach-Object { Start-Process $_.FullName }
+            Start-Sleep 6
+        }
+        Write-Host "  открыта: $(@(Get-Process | Where-Object { $_.Path -like "$folder*" }).Count) процессов"
+    }
     New-NetFirewallRule -DisplayName "Nigimi_Rule_test" -Direction Outbound -Action Block -Program "C:\nope\nope.exe" | Out-Null
     New-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name NigimiNetworkController -Value "x" -Force | Out-Null
 }
@@ -31,6 +50,7 @@ Check "ярлык в «Пуске»" (Test-Path "$env:ProgramData\Microsoft\Wind
 Check "автозапуск" ((schtasks /Query /TN Nigimi 2>$null | Out-String) -match "Nigimi")
 if ($OldSetup) {
     Check "версия 2.0 удалена" (-not (Test-Path $oldKey))
+    Check "папка версии 2.0 убрана" (-not $folder -or -not (Test-Path $folder)) (Left $folder)
     Check "старые правила брандмауэра убраны" (-not (Get-NetFirewallRule -DisplayName "Nigimi_Rule_*" -ErrorAction SilentlyContinue))
     Check "старый автозапуск убран" (-not (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run").NigimiNetworkController)
 }
@@ -57,7 +77,7 @@ $uninstaller = "$env:ProgramFiles\Nigimi\unins000.exe"
 $code = Run $uninstaller "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
 Start-Sleep 4
 Check "удаление" ($code -eq 0) "код $code"
-Check "папка удалена" (-not (Test-Path "$env:ProgramFiles\Nigimi")) ((Get-ChildItem "$env:ProgramFiles\Nigimi" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 5 | ForEach-Object Name) -join ", ")
+Check "папка удалена" (-not (Test-Path "$env:ProgramFiles\Nigimi")) (Left "$env:ProgramFiles\Nigimi")
 Check "процессов не осталось" (-not (Get-Process Nigimi -ErrorAction SilentlyContinue))
 Check "автозапуск убран" (-not ((schtasks /Query /TN Nigimi 2>$null | Out-String) -match "Nigimi"))
 Check "данные убраны" (-not (Test-Path "$env:LOCALAPPDATA\Nigimi") -and -not (Test-Path "$env:ProgramData\Nigimi"))

@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ctypes import wintypes as w
 from dataclasses import dataclass
 
+from ..core.i18n import tr
 from ..system import registry, winapi
 from ..system.winapi import GUID, WinError
 
@@ -98,7 +99,7 @@ def adapter() -> str:
 
     _, index = gateway()
     if not index:
-        raise OSError("Нет подключения к интернету")
+        raise OSError(tr("err_offline"))
     luid, guid = ctypes.c_uint64(), GUID()
     code = winapi.iphlpapi.ConvertInterfaceIndexToLuid(index, ctypes.byref(luid))
     code = code or winapi.iphlpapi.ConvertInterfaceLuidToGuid(ctypes.byref(luid), ctypes.byref(guid))
@@ -188,7 +189,7 @@ def apply(card: str, v4: list[str], v6: list[str]) -> None:
         if v6 and has_ipv6(card):
             _set(card, 6, v6)
         if not works():
-            raise OSError("Сайты через этот DNS не открываются")
+            raise OSError(tr("err_dns_dead"))
     except OSError:
         restore(card, before)
         raise

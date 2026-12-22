@@ -6,8 +6,8 @@ C.TextField {
     property string icon: ""
     property bool bad: false
     implicitHeight: 42
-    leftPadding: icon !== "" ? 42 : 14
-    rightPadding: 14
+    leftPadding: icon !== "" && !Tr.rtl ? 42 : 14
+    rightPadding: icon !== "" && Tr.rtl ? 42 : 14
     color: Theme.text
     placeholderTextColor: Theme.faint
     selectionColor: Theme.alpha(Theme.accent, 0.45)

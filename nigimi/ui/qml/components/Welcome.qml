@@ -19,6 +19,7 @@ Item {
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 36 }
             spacing: 20
             Row {
+                width: parent.width
                 spacing: 20
                 Image {
                     source: "image://mark/" + String(Theme.accent).replace("#", "") + "/" + String(Theme.accent2).replace("#", "")
@@ -28,13 +29,13 @@ Item {
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    Heading { text: Tr.s.hi_title; font.pixelSize: 30; font.weight: Font.Bold }
+                    Heading { width: 560; text: Tr.s.hi_title; font.pixelSize: 30; font.weight: Font.Bold }
                     Label { width: 560; text: Tr.s.hi_text; color: Theme.dim; font.pixelSize: 15; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.25 }
                 }
             }
             Item {
                 width: parent.width; height: 42
-                Label { anchors.verticalCenter: parent.verticalCenter; text: Tr.s.hi_theme; strong: true; font.pixelSize: 16 }
+                Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.s.hi_theme; strong: true; font.pixelSize: 16 }
                 Dropdown {
                     anchors.right: parent.right
                     width: 176

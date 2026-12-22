@@ -14,7 +14,7 @@ ULTIMATE = "e9a42b02-d5df-448d-aa00-03f14749eb61"  # заготовка, на д
 OURS = "6e696769-6d69-4e47-9d01-706f77657201"
 OVERLAY_BEST = "ded574b5-45a0-4f42-8737-46345c09c238"
 OVERLAY_NONE = "00000000-0000-0000-0000-000000000000"
-NAME = "Nigimi: максимум"
+NAME = "Nigimi Max"
 
 
 def _api():
