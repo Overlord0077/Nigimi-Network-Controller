@@ -2,8 +2,9 @@
 
 import pytest
 
-from nigimi.system import blackbox, fps
+from nigimi.system import blackbox, fps, winapi
 from nigimi.system.blackbox import GB, MB, Box, History, Sample, judge
+from nigimi.ui.bridge.stats import Stats
 
 
 def keys(*samples, repeat=12):
@@ -122,3 +123,29 @@ def test_live_counter_low_and_memory():
     assert sum(flow._chains["0xA"]) <= fps.Flow.KEEP + 100
     flow.feed("мусор")
     flow.feed("game.exe,1,0xA,DXGI,NaN-что-то")
+
+
+def test_new_game_is_counted_at_once(monkeypatch):
+    """Лаунчер передал игру другому процессу: ждать нечего. А упавший счётчик сразу не перезапускаем."""
+    made = []
+
+    class Live:
+        def __init__(self, pid):
+            self.pid, self.alive = pid, True
+            made.append(pid)
+
+        def read(self):
+            return fps.Now(60.0)
+
+        def stop(self):
+            self.alive = False
+
+    monkeypatch.setattr(fps, "Live", Live)
+    monkeypatch.setattr(winapi, "WINDOWS", True)
+    stats = Stats(None)
+    assert stats._count_frames(5).fps == stats._count_frames(6).fps == 60
+    assert made == [5, 6]
+    stats._live.alive = False
+    assert stats._count_frames(6).fps < 0 and made == [5, 6]
+    stats.follow(7)
+    assert stats._count_frames(7).fps == 60 and made == [5, 6, 7]

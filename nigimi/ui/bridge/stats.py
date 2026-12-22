@@ -113,9 +113,10 @@ class Stats(QObject):
         """Держит PresentMon рядом с нужной игрой. Если он закрылся, пробует снова не чаще раза в 15 секунд."""
         live = self._live
         if live and (live.pid != pid or not live.alive):
+            # игра сменилась: новую считаем сразу. Счётчик закрылся сам: даём ему отдохнуть
+            self._retry = time.monotonic() + 15 if live.pid == pid else 0.0
             live.stop()
             self._live = live = None
-            self._retry = time.monotonic() + (15 if pid else 0)
         if pid and live is None and winapi.WINDOWS and time.monotonic() >= self._retry:
             try:
                 self._live = live = fps.Live(pid)
