@@ -171,6 +171,7 @@ Window {
 
     Toasts { anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24; bottomMargin: 24 } z: 20 }
     ConfirmDialog { id: dialog; anchors.fill: parent; z: 30 }
+    Welcome { anchors.fill: parent; z: 28 }
     function confirm(options) { dialog.ask(options) }
 
     // --- края окна ---------------------------------------------------------------------------

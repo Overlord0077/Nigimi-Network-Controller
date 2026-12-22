@@ -140,6 +140,10 @@ def system_exe(name: str) -> str:
     return os.path.join(root, "System32", name)
 
 
+def explorer_exe() -> str:
+    return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "explorer.exe")
+
+
 def powershell_exe() -> str:
     root = os.environ.get("SystemRoot", r"C:\Windows")
     return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")

@@ -39,6 +39,37 @@ def parse(text: str) -> tuple[int, int]:
     return mods, code
 
 
+# Qt отдаёт букву текущей раскладки, а на русской это «Т» вместо «N». Место клавиши одно и то же.
+ROWS = {0x10: "QWERTYUIOP", 0x1E: "ASDFGHJKL", 0x2C: "ZXCVBNM", 0x02: "1234567890"}
+PLACES = {start + i: letter for start, row in ROWS.items() for i, letter in enumerate(row)}
+QT_NAMES = {0x01000006: "Insert", 0x01000010: "Home", 0x01000011: "End", 0x01000016: "PageUp",
+            0x01000017: "PageDown", 0x01000008: "Pause", 0x20: "Space"}
+
+
+def from_event(key: int, scan: int, modifiers: int) -> str:
+    """Нажатие в окне настроек -> «Ctrl+Alt+N». Пусто, если такое сочетание не подходит."""
+    if 0x30 <= key <= 0x39:
+        name = f"Num{key - 0x30}" if modifiers & 0x20000000 else chr(key)
+    elif 0x41 <= key <= 0x5A:
+        name = chr(key)
+    elif 0x01000030 <= key <= 0x0100003B:
+        name = f"F{key - 0x0100002F}"
+    elif key in QT_NAMES:
+        name = QT_NAMES[key]
+    elif key < 0x01000000 and scan in PLACES:
+        name = PLACES[scan]
+    else:
+        return ""
+    held = [text for text, bit in (("Ctrl", 0x04000000), ("Alt", 0x08000000), ("Shift", 0x02000000),
+                                   ("Win", 0x10000000)) if modifiers & bit]
+    text = "+".join([*held, name])
+    try:
+        parse(text)
+    except ValueError:
+        return ""
+    return text
+
+
 class Hotkeys:
     """Свой поток с очередью сообщений Windows: клавиши ловятся, даже когда окно спрятано."""
 
@@ -53,7 +84,7 @@ class Hotkeys:
         self._ready.wait(5)
 
     def set(self, wanted: dict[str, str]) -> dict[str, str]:
-        """wanted: имя действия -> сочетание. Возвращает ошибки по именам."""
+        """wanted: имя действия -> сочетание. Возвращает по именам, что не так: taken или bad."""
         done, errors = threading.Event(), {}
         self._tasks.put((wanted, errors, done))
         winapi.user32.PostThreadMessageW(self._thread_id, WM_APP, 0, 0)
@@ -75,12 +106,13 @@ class Hotkeys:
             try:
                 mods, code = parse(text)
             except ValueError as exc:
-                errors[name] = str(exc)
+                LOG.info("Сочетание %s: %s", text, exc)
+                errors[name] = "bad"
                 continue
             if user32.RegisterHotKey(None, number, mods | 0x4000, code):
                 self._names[number] = name
             else:
-                errors[name] = "занято"
+                errors[name] = "taken"
 
     def _loop(self) -> None:
         user32 = winapi.user32

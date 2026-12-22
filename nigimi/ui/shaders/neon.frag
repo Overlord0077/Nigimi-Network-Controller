@@ -40,7 +40,8 @@ void main() {
     float ang = atan(p.y / b.y, p.x / b.x) / 6.2831853 + 0.5;
     float t1 = fract(ang - time * 0.11);
     float t2 = fract(ang - time * 0.11 + 0.5);
-    float run = (pow(t1, 14.0) + pow(t2, 14.0)) * sweep;
+    // хвост длинный, а передний край мягкий, без ступеньки
+    float run = (pow(t1, 14.0) * smoothstep(1.0, 0.955, t1) + pow(t2, 14.0) * smoothstep(1.0, 0.955, t2)) * 1.5 * sweep;
 
     float inside = 1.0 - smoothstep(-px, px, d);
     float border = (1.0 - smoothstep(0.0, px, abs(d + stroke * 0.5) - stroke * 0.5)) * lineAlpha;
