@@ -28,7 +28,9 @@ OWN = {"music": "{4BD8D571-6D19-48D3-BE97-422220080E43}", "downloads": winapi.DO
 # здесь лежат программы и игры, своей музыки тут не бывает
 STRANGE = {"node_modules", "site-packages", "steamapps", "steamlibrary", "epic games", "riot games", "rockstar games",
            "xboxgames", "windowsapps", "appdata", "$recycle.bin", "__pycache__"}
+TOOLS = {"lib", "include", "share"}  # рядом с bin это набор инструментов: тысячи папок и ни одной песни
 HIDDEN = 0x2 | 0x4  # скрытое или системное
+DISK_TURN = 22  # ThreadIoPriority: очередь потока к диску. 0: после всех, 2: обычная
 
 
 @dataclass(frozen=True)
@@ -73,7 +75,7 @@ def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Cal
         folder, depth = waiting.pop()
         if folder.lower().rstrip("\\/") in skip or not winapi.may_open(os.path.join(folder, "")):
             continue
-        inside, sounds, program = [], [], False
+        inside, sounds, names, program = [], [], set(), False
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
@@ -84,6 +86,7 @@ def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Cal
                             continue
                         name = entry.name.lower()
                         if entry.is_dir(follow_symlinks=False):
+                            names.add(name)
                             if not marks & HIDDEN and name not in STRANGE and not name.startswith("."):
                                 inside.append((entry.path, depth + 1))
                             continue
@@ -96,7 +99,7 @@ def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Cal
                         sounds.append(one)
         except OSError:
             continue
-        if program and depth:
+        if depth and (program or ("bin" in names and names & TOOLS)):
             continue
         yield from sounds
         if depth < DEEPEST:
@@ -165,14 +168,21 @@ class Scout:
 
 @contextmanager
 def _in_background() -> Iterator[None]:
-    """Диск и процессор сначала остальным: человек может в это время играть или смотреть видео."""
-    if winapi.WINDOWS:
-        winapi.kernel32.SetThreadPriority(ctypes.c_void_p(winapi.kernel32.GetCurrentThread()), 0x10000)
+    """Диск сначала остальным: человек может в это время играть или смотреть видео.
+
+    С процессором так нельзя. Python пускает свои потоки по одному, и ленивый, пока ждёт свободного ядра,
+    держит остальных: на занятом компьютере окно замирало почти на пять секунд.
+    """
+    if not winapi.WINDOWS:
+        yield
+        return
+    thread, usual = ctypes.c_void_p(winapi.kernel32.GetCurrentThread()), ctypes.c_ulong(2)
+    winapi.ntdll.NtQueryInformationThread(thread, DISK_TURN, ctypes.byref(usual), 4, None)
+    winapi.ntdll.NtSetInformationThread(thread, DISK_TURN, ctypes.byref(ctypes.c_ulong(0)), 4)
     try:
         yield
     finally:
-        if winapi.WINDOWS:
-            winapi.kernel32.SetThreadPriority(ctypes.c_void_p(winapi.kernel32.GetCurrentThread()), 0x20000)
+        winapi.ntdll.NtSetInformationThread(thread, DISK_TURN, ctypes.byref(usual), 4)
 
 
 def title(path: str) -> str:

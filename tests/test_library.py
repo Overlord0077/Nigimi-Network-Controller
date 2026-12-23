@@ -36,6 +36,11 @@ def test_other_disks_are_stricter(tmp_path):
     assert names(tmp_path, library.MUSIC, own=False) == ["музыка/песня.mp3"]
 
 
+def test_toolkits_are_skipped(tmp_path):
+    make(tmp_path, "mingw/bin/gcc", "mingw/lib/глубоко/a.mp3", "mingw/share/b.mp3", "музыка/bin/песня.mp3", "музыка/c.mp3")
+    assert names(tmp_path, library.MUSIC, own=False) == ["музыка/bin/песня.mp3", "музыка/c.mp3"]
+
+
 def test_size_limits(tmp_path, monkeypatch):
     monkeypatch.setattr(library, "BIGGEST", 100)
     make(tmp_path, "влез.mp3", size=100)

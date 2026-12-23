@@ -286,6 +286,20 @@ def test_scout_finds_and_measures(tmp_path):
     assert mine[0].length == pytest.approx(1.0, abs=0.05)
 
 
+def test_search_waits_for_disk_but_not_for_processor():
+    ntdll, thread = ctypes.WinDLL("ntdll"), ctypes.c_void_p(-2)
+
+    def turn():
+        disk = ctypes.c_ulong(9)
+        assert ntdll.NtQueryInformationThread(thread, library.DISK_TURN, ctypes.byref(disk), 4, None) == 0
+        return disk.value, ctypes.windll.kernel32.GetThreadPriority(thread)
+
+    usual = turn()
+    with library._in_background():
+        assert turn() == (0, usual[1])
+    assert turn() == usual
+
+
 def test_crash_keeps_voice_and_next_start_brings_mic_back(wire, mic):
     # программа подключила микрофон и упала: человека всё равно слышно, ведь голос передаёт сама Windows
     code = f"""if 1:
@@ -400,10 +414,10 @@ def test_whole_program(desk, mic, tmp_path, report):
     # первое открытие: звуки ищутся сами, а микрофон ждёт одну кнопку
     program.app.open("sounds", "list")
     desk.wait(lambda: page.state == "new" and page.mic == mic[1])
-    desk.wait(lambda: not sounds.scanning, 240)
+    report(f"первый поиск по всему компьютеру: {desk.wait(lambda: not sounds.scanning, 240):.0f} с")
     sounds._shelf.add_folder(str(folder))
     sounds.scan(True)
-    report(f"поиск по всему компьютеру: {desk.wait(lambda: not sounds.scanning, 240):.0f} с, звуков {sounds.known}")
+    report(f"повторный поиск: {desk.wait(lambda: not sounds.scanning, 240):.0f} с, звуков {sounds.known}")
     mine = {library.title(one.path): one.key for one in sounds._shelf.all() if one.path.startswith(str(folder))}
     assert sorted(mine) == ["Барабан", "Гудок", "Звонок"]
     desk.shot(program.window, "sounds-new")
