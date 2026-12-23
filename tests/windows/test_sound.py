@@ -386,6 +386,8 @@ def pressed(code):
 
 
 def test_whole_program(desk, mic, tmp_path, report):
+    from PySide6.QtGui import QGuiApplication
+
     from nigimi.system import hotkeys, tools
 
     program, page, sounds = desk.app, desk.app.mic, desk.app.sounds
@@ -420,9 +422,11 @@ def test_whole_program(desk, mic, tmp_path, report):
     desk.shot(program.window, "sounds-setup")
 
     # дальше как в игре: окна Нигими не видно, всё делают клавиши
-    program.hide()
     program.config["sound_talk"] = "F8"
     sounds.setMe(0.0)
+    program.hide()
+    report(f"окно уже спрятано, а Qt считает его главным: {QGuiApplication.focusWindow() is not None}")
+    assert sounds._radio == "F8"  # клавиша может прийти раньше, чем Qt узнает, что окно ушло
     desk.wait(lambda: program.app._key_errors == {})
     tools.press(0x78)
     desk.wait(lambda: sounds.current == mine["Барабан"] and sounds.at > 0.2)

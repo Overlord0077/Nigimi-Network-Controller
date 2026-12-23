@@ -1,5 +1,7 @@
 """Страница «Саундпад» без Windows: список, клавиши, меню поверх игры, рация и громкость."""
 
+import os
+
 import pytest
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QGuiApplication
@@ -61,8 +63,9 @@ def desk(tmp_path, monkeypatch):
     i18n.use("ru")
     monkeypatch.setattr(page, "Player", Player)
     monkeypatch.setattr(page.keys, "Talk", Talk)
+    monkeypatch.setattr(page.screen, "front", lambda: (1, one.front))
     one = page.Sounds(Config(), Jobs(), Mic(), Game())
-    one.told, one.said = [], []
+    one.told, one.said, one.front = [], [], 0  # впереди чужое окно, как в игре
     one.toast.connect(lambda kind, text: one.told.append((kind, text)))
     one.say.connect(lambda _icon, text, _tone: one.said.append(text))
 
@@ -169,6 +172,11 @@ def test_radio_key_is_held_while_playing(desk):
     desk.toggle()
     desk.toggle()
     assert desk._talk.did == ["N", "", "N"]
+    desk.front = os.getpid()  # впереди сама Нигими: буква попала бы в строку поиска
+    desk._talk.did.clear()
+    desk.play(key)
+    assert desk._talk.did == [] and desk._player.did[-1][3] == 0.0
+    desk.front = 0
     desk._told({"playing": False, "path": path, "at": 2.0, "length": 2.0, "paused": False, "error": None})
     assert desk.current == "" and desk._let_go.isActive()
     desk._mic.on = False  # другие нас не слышат: рацию не трогаем

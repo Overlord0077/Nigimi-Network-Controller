@@ -17,7 +17,7 @@ from ...sound import com, keys, library
 from ...sound.decode import Decoder, NoCodecs
 from ...sound.player import ME, THEM, Player
 from ...sound.shelf import Shelf, Sound
-from ...system import hotkeys, winapi
+from ...system import hotkeys, screen, winapi
 from ..models import DictListModel
 from .base import Jobs
 
@@ -261,8 +261,11 @@ class Sounds(QObject):
 
     @property
     def _radio(self) -> str:
-        """Кнопка рации, если её надо зажимать. В нашем окне нельзя: буква попала бы в строку поиска."""
-        return self._config["sound_talk"] if self._mic.on and QGuiApplication.focusWindow() is None else ""
+        """Кнопка рации, если её надо зажимать. В нашем окне нельзя: буква попала бы в строку поиска.
+
+        Чьё окно впереди, говорит Windows: Qt узнаёт об этом позже, чем срабатывает горячая клавиша.
+        """
+        return self._config["sound_talk"] if self._mic.on and screen.front()[1] != os.getpid() else ""
 
     @Slot(str)
     def play(self, key: str) -> None:
@@ -273,10 +276,10 @@ class Sounds(QObject):
             self.toast.emit("warn", tr("snd_gone", name=library.title(one.path)))
             return
         self._let_go.stop()
-        if self._radio:
-            self._talk.press(self._radio)
+        if radio := self._radio:
+            self._talk.press(radio)
         self._now = {"key": key, "name": library.title(one.path), "at": 0.0, "length": one.length, "paused": False}
-        self._ready_player().play(one.path, one.gain if self._config["sound_even"] else 1.0, TALK_LEAD if self._radio else 0.0)
+        self._ready_player().play(one.path, one.gain if self._config["sound_even"] else 1.0, TALK_LEAD if radio else 0.0)
         self.moved.emit()
 
     @Slot(str)
@@ -303,8 +306,8 @@ class Sounds(QObject):
         self._now["paused"] = paused = not self._now["paused"]
         if paused:
             self._talk.release()
-        elif self._radio:
-            self._talk.press(self._radio)
+        elif radio := self._radio:
+            self._talk.press(radio)
         self._ready_player().pause(paused)
         self.moved.emit()
 
