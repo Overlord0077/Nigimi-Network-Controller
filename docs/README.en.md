@@ -3,16 +3,16 @@
 <p align="center"><b>One-click game mode for Windows.</b><br>
 Press the circle and the network and CPU go to your game. Quit the game and everything is back as it was.</p>
 
-<p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.1 (test), GPL-3.0 licence, 5 languages, no ads"></p>
+<p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.2 (test), GPL-3.0 licence, 5 languages, no ads"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.1, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.1/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.2, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="../README.md">Русский</a></sub>
 </p>
 
 <p align="center"><img src="en/panel.webp" width="860" alt="Nigimi dashboard during a game"></p>
 
-> Version 3.1 is a test version, now being tried on real computers. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi/issues/new).
+> Version 3.2 is a test version, now being tried on real computers. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi/issues/new).
 
 ## Highlights
 
@@ -40,9 +40,19 @@ Game FPS and monitor FPS side by side, 1% lows, ping, GPU, CPU and memory. It is
 <tr>
 <td width="42%" valign="middle">
 
+### Soundboard
+
+Press a key and everyone in voice chat hears the sound. One button sets it up: Nigimi installs a virtual microphone, and Discord and games set to the default microphone pick it up by themselves. It also finds the sounds on your PC, up to 30 minutes and 200 MB each. `Ctrl+Alt+S` opens a menu over the game. Many RP servers ban soundboards, so read the rules first.
+
+</td>
+<td width="58%"><img src="en/sounds.webp" alt="Soundboard"></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
+
 ### Why it lags
 
-The game stuttered? Press `Ctrl+Alt+L`. Nigimi says what ran short: memory, video memory, disk, CPU or internet, and which program took it. After the game it shows the average FPS and the main cause of freezes.
+The game stuttered? Press `Ctrl+Alt+L`. Nigimi says what ran short: memory, video memory, disk, CPU or internet, and which program took it. After the game it shows the average FPS and the main cause of freezes. Past games are kept, and one button copies the report.
 
 </td>
 <td width="58%"><img src="en/lag.webp" alt="Why the game lags"></td>
@@ -97,13 +107,13 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.1/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
-3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow.
+3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow. It finds new versions by itself and installs them when you press Update.
 
 Administrator rights are needed to control the network, the power plan and Windows services.
 
-When you uninstall Nigimi, it offers to put back every Windows setting it changed.
+When you uninstall Nigimi, it offers to put back every Windows setting it changed, and it removes the virtual microphone of the soundboard.
 
 ## What it does not do
 
@@ -131,9 +141,11 @@ Speed limits need the [WinDivert](https://github.com/basil00/WinDivert) driver. 
 | Speed limits | WinDivert and our own packet queue in a separate process |
 | Speed per program | Windows kernel events (ETW), no driver |
 | Frames in the game | [PresentMon](https://github.com/GameTechDev/PresentMon) |
+| Soundboard | The [VB-CABLE](https://www.vb-cable.com) virtual microphone by VB-Audio, donationware. It is installed only when you press Set up, and Windows itself carries your voice into it |
+| Updates | The installer from GitHub, checked by SHA-256 |
 | Interface | Python 3.13, Qt Quick and custom shaders |
 
-GitHub tests every build on real Windows: limits on live downloads, tweaks and their undo, installing over the old version and uninstalling without leftovers. Results are in [Actions](https://github.com/Overlord0077/Nigimi/actions).
+GitHub tests every build on real Windows: limits on live downloads, the soundboard with real audio, tweaks and their undo, installing over the old version and uninstalling without leftovers. Results are in [Actions](https://github.com/Overlord0077/Nigimi/actions).
 
 </details>
 
