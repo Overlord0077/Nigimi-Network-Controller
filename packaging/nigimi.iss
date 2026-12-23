@@ -5,7 +5,7 @@
 #ifndef FileVersion
   #define FileVersion "0.0.0.0"
 #endif
-#define Url "https://github.com/Overlord0077/Nigimi-Network-Controller"
+#define Url "https://github.com/Overlord0077/Nigimi"
 
 [Setup]
 AppId={{6E696769-6D69-4E33-8001-4F7665726C64}
