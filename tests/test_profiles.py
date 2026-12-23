@@ -90,6 +90,16 @@ def test_light_settings_are_left_alone(gta):
     assert heavy(GTA, [gta], vram=6) == set()
 
 
+def test_values_below_the_menu_are_left_alone(gta):
+    """Файл правили руками, и в нём минус там, где меню игры ставит ноль: это уже легче лёгкого."""
+    text = profiles.load(gta).replace('<PostFX value="0"', '<PostFX value="-3"').replace('<LodScale value="1.000000"', '<LodScale value="-10.000000"')
+    profiles.save(gta, text)
+    assert {"effects", "far"} & heavy(GTA, [gta], vram=6) == {"effects"}  # DoF в файле всё ещё включён
+    profiles.apply(GTA, [gta], {row.key for row in GTA.rows}, Journal(), 6)
+    text = profiles.load(gta)
+    assert profiles.get(GTA, text, "PostFX") == "-3" and profiles.get(GTA, text, "LodScale") == "-10.000000"
+
+
 def test_textures_depend_on_the_card(gta):
     assert "textures" in heavy(GTA, [gta], vram=6)
     assert "textures" not in heavy(GTA, [gta], vram=8)

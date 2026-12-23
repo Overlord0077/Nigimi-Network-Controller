@@ -1,0 +1,181 @@
+"""Сама находит звуковые файлы: сначала в папках человека, потом на остальных дисках."""
+
+from __future__ import annotations
+
+import ctypes
+import html
+import os
+import re
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from ..core import log
+from ..system import files, winapi
+
+LOG = log.get("library")
+MB = 1024 ** 2
+KINDS = {".mp3", ".wav", ".m4a", ".aac", ".wma", ".flac", ".ogg", ".opus"}
+MUSIC = {".mp3", ".m4a", ".flac", ".wma"}  # на остальных дисках берём только это: wav и ogg там почти всегда чужие
+BIGGEST = 200 * MB
+LONGEST = 30 * 60
+SHORT = 30  # до стольких секунд это звук, дальше уже музыка
+DEEPEST = 12
+OWN = {"music": "{4BD8D571-6D19-48D3-BE97-422220080E43}", "downloads": winapi.DOWNLOADS,
+       "desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", "documents": winapi.DOCUMENTS,
+       "videos": "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}"}
+# здесь лежат программы и игры, своей музыки тут не бывает
+STRANGE = {"node_modules", "site-packages", "steamapps", "steamlibrary", "epic games", "riot games", "rockstar games",
+           "xboxgames", "windowsapps", "appdata", "$recycle.bin", "__pycache__"}
+HIDDEN = 0x2 | 0x4  # скрытое или системное
+
+
+@dataclass(frozen=True)
+class Found:
+    path: str
+    size: int
+    changed: int
+
+
+def own_folders() -> list[str]:
+    return [folder for ident in OWN.values() if (folder := winapi.known_folder(ident)) and os.path.isdir(folder)]
+
+
+def soundpad() -> list[str]:
+    """Звуки из списка Soundpad, если он стоит. Сам список только читаем."""
+    path = Path(os.environ.get("APPDATA", ""), "Leppsoft", "soundlist.spl")
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace") if path.stat().st_size < 20 * MB else ""
+    except OSError:
+        return []
+    return list(dict.fromkeys(html.unescape(found) for found in re.findall(r'\burl="([^"]+)"', text)))
+
+
+def take(path: str, info: os.stat_result) -> Found | None:
+    """Подходит ли файл по размеру. Пустые и огромные не берём."""
+    return Found(path, info.st_size, int(info.st_mtime)) if 0 < info.st_size <= BIGGEST else None
+
+
+def single(path: str) -> Found | None:
+    try:
+        return take(path, os.stat(path)) if Path(path).suffix.lower() in KINDS else None
+    except OSError:
+        return None
+
+
+def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Callable[[], bool] = lambda: False,
+         own: bool = True) -> Iterator[Found]:
+    """Обходит папку. Туда, где лежат программы, не заглядывает: их звуки человеку не нужны."""
+    skip = tuple(folder.lower().rstrip("\\/") for folder in skip if folder)
+    waiting = [(root, 0)]
+    while waiting and not stopped():
+        folder, depth = waiting.pop()
+        if folder.lower().rstrip("\\/") in skip or not winapi.may_open(os.path.join(folder, "")):
+            continue
+        inside, sounds, program = [], [], False
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    try:
+                        info = entry.stat(follow_symlinks=False)
+                        marks = getattr(info, "st_file_attributes", 0)
+                        if entry.is_symlink() or (marks & files.LINK and not marks & files.CLOUD):
+                            continue
+                        name = entry.name.lower()
+                        if entry.is_dir(follow_symlinks=False):
+                            if not marks & HIDDEN and name not in STRANGE and not name.startswith("."):
+                                inside.append((entry.path, depth + 1))
+                            continue
+                    except OSError:
+                        continue
+                    ending = os.path.splitext(name)[1]
+                    program = program or ending == ".dll" or (ending == ".exe" and not own)
+                    # файл из облака пришлось бы сначала скачать, поэтому без спроса его не трогаем
+                    if ending in kinds and not marks & files.CLOUD and (one := take(entry.path, info)):
+                        sounds.append(one)
+        except OSError:
+            continue
+        if program and depth:
+            continue
+        yield from sounds
+        if depth < DEEPEST:
+            waiting += reversed(inside)
+
+
+def other_places(games: Iterable[str], known: Iterable[str]) -> tuple[list[str], list[str]]:
+    """Остальные диски: что обойти и что пропустить. Папки игр, Windows и программ не открываем."""
+    letters = [f"{drive.letter}:\\" for drive in files.drives()]
+    skip = [*games, *known]
+    for letter in letters:
+        skip += [letter + name for name in files.SYSTEM_NAMES if name != "users"]
+    return letters, skip
+
+
+class Scout:
+    """Обход всех мест, где бывают звуки. Работает в фоне и уступает диск остальным программам."""
+
+    def __init__(self, shelf, measure: Callable[[str], float]) -> None:
+        self._shelf, self._measure = shelf, measure
+        self._stopped: Callable[[], bool] = lambda: False
+        self._told: Callable[[str], None] = lambda _place: None
+        self.fresh = 0
+
+    def run(self, games: Iterable[str], everywhere: bool, stopped: Callable[[], bool], told: Callable[[str], None]) -> bool:
+        """True, если успели обойти всё, что просили."""
+        self._stopped, self._told, self.fresh = stopped, told, 0
+        with _in_background():
+            gone = self._shelf.tidy()
+            for path in soundpad():
+                if stopped():
+                    break
+                if one := single(path):
+                    self._take(one)
+            own = [*self._shelf.folders, *own_folders()]
+            for folder in own:
+                self._look(folder, KINDS, ())
+            if everywhere and not stopped():
+                letters, skip = other_places(games, own)
+                for letter in letters:
+                    self._look(letter, MUSIC, skip, own=False)
+        if self.fresh or gone:
+            self._shelf.save()
+        return not stopped()
+
+    def _look(self, folder: str, kinds: Iterable[str], skip: Iterable[str], own: bool = True) -> None:
+        self._told(folder)
+        for one in walk(folder, kinds, skip, self._stopped, own):
+            self._take(one)
+            if self._stopped():
+                return
+
+    def _take(self, found: Found) -> None:
+        if self._shelf.known(found):
+            return
+        try:
+            length = self._measure(found.path)
+        except OSError as exc:
+            if type(exc).__name__ == "NoCodecs":
+                raise
+            length = 0.0
+        if self._shelf.add(found, length):
+            self.fresh += 1
+            self._told("")
+
+
+@contextmanager
+def _in_background() -> Iterator[None]:
+    """Диск и процессор сначала остальным: человек может в это время играть или смотреть видео."""
+    if winapi.WINDOWS:
+        winapi.kernel32.SetThreadPriority(ctypes.c_void_p(winapi.kernel32.GetCurrentThread()), 0x10000)
+    try:
+        yield
+    finally:
+        if winapi.WINDOWS:
+            winapi.kernel32.SetThreadPriority(ctypes.c_void_p(winapi.kernel32.GetCurrentThread()), 0x20000)
+
+
+def title(path: str) -> str:
+    """Имя файла по-человечески: без расширения и подчёркиваний."""
+    name = os.path.splitext(re.split(r"[\\/]", path)[-1])[0]
+    return re.sub(r"\s+", " ", name.replace("_", " ")).strip() or name

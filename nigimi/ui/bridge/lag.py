@@ -4,12 +4,13 @@ import time
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
+from ... import __version__
 from ...core import log
 from ...core.config import Config
 from ...core.i18n import explain, tr
 from ...net import peers
 from ...system import memory, procs, winapi
-from ...system.blackbox import GB, Event, History, Reason
+from ...system.blackbox import GB, Event, History, Reason, Session
 from ..models import DictListModel
 from .base import Jobs
 
@@ -22,6 +23,10 @@ TIGHT = 90  # память занята настолько, что об этом
 SETTLED = 45_000  # через столько после запуска игра уже заняла почти всё, что ей нужно
 SELDOM = 60  # чаще искать виноватого не стоит: сам поиск тоже занимает процессор
 HOT, HOT_FOR, HOT_AGAIN = 87, 20, 900  # градусы, сколько секунд подряд и как часто напоминать
+SAFE = 60_000  # как скоро после подвисания записать игру на диск
+SEEN = (("cpu", "strip_item_cpu", "%"), ("core", "lag_seen_core", "%"), ("gpu", "strip_item_gpu", "%"),
+        ("vram", "strip_item_vram", "%"), ("ram", "strip_item_ram", "%"), ("disk", "lag_seen_disk", "%"),
+        ("temp", "lag_seen_temp", "°"), ("ping", "strip_item_ping", ""), ("loss", "lag_seen_loss", "%"))
 GTA = {"gta5.exe", "gta5_enhanced.exe"}
 
 
@@ -36,6 +41,11 @@ def speed(amount: float) -> str:
     big = amount >= 1024 ** 2
     number = f"{amount / 1024 ** 2:.1f}" if big else str(round(amount / 1024))
     return f"{number.replace('.', tr('decimal_point'))} {tr('u_mb') if big else tr('u_kb')}{tr('u_per_s')}"
+
+
+def span(seconds: int) -> str:
+    minutes = round(seconds / 60)
+    return tr("span_min", m=max(1, minutes)) if minutes < 60 else tr("span_hour", h=minutes // 60, m=minutes % 60)
 
 
 def facts(reason: Reason) -> dict:
@@ -64,13 +74,13 @@ class Lag(QObject):
         self._playing: tuple[int, str] | None = None
         self._busy = False
         self._blamed = 0.0
-        self._exe = ""  # последняя игра: по её событиям и подсказки
+        self._chosen = 0.0  # начало прошлой игры, которую человек открыл. 0: идущая или самая свежая
         self._burning, self._warned = 0, -HOT_AGAIN
         self.history = History()
         self._events = DictListModel({"key": "", "at": 0.0, "asked": False, "icon_": "", "tone": "", "title": "",
                                       "text": "", "more": "", "blame": "", "fps": -1.0, "worst": 0.0}, "key", self)
         self._sessions = DictListModel({"key": "", "name": "", "at": 0.0, "seconds": 0, "fps": 0.0, "low": 0.0,
-                                        "freezes": 0, "why": ""}, "key", self)
+                                        "freezes": 0, "why": "", "open": False}, "key", self)
         stats.froze.connect(self._froze)
         stats.changed.connect(self._feel_heat)
         game.changed.connect(self.on_game)
@@ -78,7 +88,11 @@ class Lag(QObject):
         self._later.setSingleShot(True)
         self._later.setInterval(SETTLED)
         self._later.timeout.connect(self._warn_memory)
-        self._show_history()
+        self._safe = QTimer(self)
+        self._safe.setSingleShot(True)
+        self._safe.setInterval(SAFE)
+        self._safe.timeout.connect(self._save_now)
+        self._show()
 
     # --- игра началась и закончилась --------------------------------------------------------------
 
@@ -89,25 +103,33 @@ class Lag(QObject):
             return
         before, self._playing = self._playing, playing
         self._stats.follow(playing[0] if playing else 0)
-        if now:
-            self._exe = now[1].lower().rsplit("\\", 1)[-1]
         if playing and before and playing[1] == before[1]:
             return  # та же игра перезапустилась
         if before:
             self._finish()
         if playing and self._config["box"]:
-            self._stats.box.begin(playing[1])
+            self._stats.box.begin(playing[1], now[1].lower().rsplit("\\", 1)[-1])
+            self._chosen = 0.0
             self._later.start()
         self._stats.watch("box", bool(playing) and self._config["box"])
-        self._show_events()
+        self._show()
+
+    def _save_now(self) -> None:
+        """Игра ещё идёт, но подвисания уже есть: пишем их на диск, вдруг компьютер выключится."""
+        game = self._stats.box.copy()
+        if game:
+            self._jobs.run(lambda: self.history.add(game))
 
     def _finish(self) -> None:
         self._later.stop()
+        self._safe.stop()
         done = self._stats.box.end()
         if done is None:
             return
         self.history.add(done)
-        self._show_history()
+        self._show()
+        if not done.fps:
+            return
         text = tr("lag_session", name=done.name, fps=round(done.fps), low=round(done.low), n=done.freezes)
         if done.freezes >= 3 and done.reason:
             text += " " + tr("lag_session_why", why=tr(f"lag_{done.reason}_short"))
@@ -116,7 +138,7 @@ class Lag(QObject):
     def set_on(self) -> None:
         """Человек включил или выключил запись."""
         self._playing = None
-        self._stats.box.end()
+        self._finish()
         self.on_game()
         if not self._config["box"]:
             self._stats.watch("box", False)
@@ -145,7 +167,7 @@ class Lag(QObject):
     # --- события -------------------------------------------------------------------------------------
 
     def _froze(self, event: Event) -> None:
-        self._show_events()
+        self._noted()
         if event.reasons and event.reasons[0].key in ("commit", "memory") and time.monotonic() - self._blamed > SELDOM:
             self._blamed = time.monotonic()
             self._jobs.run(self._blame_memory, lambda blame: self._know(event, blame))
@@ -160,8 +182,9 @@ class Lag(QObject):
             self.say.emit("gamepad-2", tr("lag_no_game"), SOSO)
             return
         event = self._stats.box.ask()
-        self._show_events()
-        row = self._row(event)
+        self._chosen = 0.0
+        self._noted()
+        row = self._row(event, self._stats.box.session.exe)
         self.say.emit(row["icon_"], row["title"], row["tone"])
         self._busy = True
         self.changed.emit()
@@ -186,7 +209,7 @@ class Lag(QObject):
 
     def _know(self, event: Event, blame: dict) -> None:
         event.blame.update(blame)
-        self._show_events()
+        self._noted()
 
     def _blame_memory(self) -> dict:
         """Кто, кроме самой игры и Windows, занял больше всего."""
@@ -211,7 +234,7 @@ class Lag(QObject):
 
     # --- слова ------------------------------------------------------------------------------------------
 
-    def _row(self, event: Event) -> dict:
+    def _row(self, event: Event, exe: str) -> dict:
         reasons = event.reasons or [Reason("game", 0)]
         first = reasons[0]
         told = facts(first)
@@ -222,7 +245,7 @@ class Lag(QObject):
         if event.blame.get("traffic"):
             lines.append(tr("lag_who_traffic", who=", ".join(f"{name or tr('lag_itself')} {speed(down + up)}"
                                                              for name, down, up in event.blame["traffic"])))
-        if self._exe in GTA and first.key in ("game", "traffic"):
+        if exe in GTA and first.key in ("game", "traffic"):
             lines.append(tr("lag_gta_ground"))
         text = tr(f"lag_{first.key}_text", **told)
         if first.key == "traffic" and event.blame.get("traffic") and not event.blame["traffic"][0][0]:
@@ -233,35 +256,84 @@ class Lag(QObject):
                 "more": "\n".join(tr(f"lag_{r.key}", **facts(r)) for r in reasons[1:4]), "blame": "\n".join(lines),
                 "fps": event.fps, "worst": event.worst}
 
-    def _show_events(self) -> None:
-        self._events.reset([self._row(event) for event in list(self._stats.box.events)])
+    def _noted(self) -> None:
+        if not self._safe.isActive():
+            self._safe.start()
+        self._show()
+
+    def _past(self) -> list[Session]:
+        """Прошлые игры. Идущая тоже бывает на диске, но здесь ей ещё рано."""
+        now = self._stats.box.session
+        return [game for game in list(self.history.rows) if now is None or game.started != now.started]
+
+    def _shown(self) -> Session | None:
+        """Чьи подвисания на экране: выбранной игры, идущей или самой свежей."""
+        past = self._past()
+        chosen = next((game for game in past if game.started == self._chosen), None)
+        return chosen or self._stats.box.session or next(iter(past), None)
+
+    def _show(self) -> None:
+        shown = self._shown()
+        self._events.reset([self._row(event, shown.exe) for event in list(shown.events)] if shown else [])
+        self._sessions.reset([{**self._words(game), "open": game is shown} for game in self._past()])
         self.changed.emit()
 
-    def _past(self) -> list[dict]:
-        return [{**row, "key": str(row["started"]), "at": row["started"] * 1000,
-                 "why": tr(f"lag_{row['reason']}_short") if row.get("reason") in ICONS else ""}
-                for row in self.history.rows]
+    @staticmethod
+    def _words(game: Session) -> dict:
+        return {"key": str(game.started), "name": game.name, "at": game.started * 1000, "seconds": game.seconds,
+                "fps": game.fps, "low": game.low, "freezes": game.freezes,
+                "why": tr(f"lag_{game.reason}_short") if game.reason in ICONS else ""}
 
-    def _show_history(self) -> None:
-        self._sessions.reset(self._past())
-        self.changed.emit()
+    def _get_shown(self) -> dict:
+        """Чьи подвисания в списке. now: игра ещё идёт."""
+        shown = self._shown()
+        return {**self._words(shown), "now": shown is self._stats.box.session} if shown else {}
 
     def _last(self) -> dict:
         """Самая свежая из прошлых игр."""
-        return next(iter(self._past()), {})
+        return next((self._words(game) for game in self._past()), {})
 
     def relabel(self) -> None:
-        self._show_events()
-        self._show_history()
+        self._show()
+
+    @Slot(str)
+    def pick(self, key: str) -> None:
+        """Открывает прошлую игру. Пустой ключ возвращает к идущей."""
+        self._chosen = float(key or 0)
+        self._show()
+
+    @Slot(result=str)
+    def report(self) -> str:
+        """Всё о выбранной игре одним текстом: его можно вставить в чат тому, кто поможет разобраться."""
+        game = self._shown()
+        if game is None:
+            return ""
+        lines = [f"Nigimi {__version__}: {tr('game_tab_lag')}",
+                 f"{game.name}, {time.strftime('%d.%m.%Y %H:%M', time.localtime(game.started))}, {span(game.seconds)}",
+                 f"{round(game.fps) or '–'} FPS, 1%: {round(game.low) or '–'}, " + tr("lag_count", n=game.freezes),
+                 ", ".join(part for part in (self._stats.cpuName, self._stats.gpuName,
+                                             size(self._stats.ramTotal * GB) if self._stats.ramTotal else "") if part)]
+        for event in game.events:
+            row = self._row(event, game.exe)
+            lines += ["", f"{time.strftime('%H:%M:%S', time.localtime(event.at))}  {row['title']}"]
+            if event.worst > 0:
+                lines.append("  " + tr("lag_froze", ms=round(event.worst)))
+            if row["more"]:
+                lines.append(f"  {tr('lag_also')} " + "; ".join(row["more"].split("\n")))
+            lines += [f"  {line}" for line in row["blame"].split("\n") if line and line != tr("lag_gta_ground")]
+            lines.append("  " + ", ".join(f"{tr(name)} {event.seen[key]}{unit}" for key, name, unit in SEEN
+                                           if key in event.seen))
+        return "\n".join(line.rstrip() for line in lines).strip()
 
     @Slot()
     def clearHistory(self) -> None:
         self.history.clear()
-        self._show_history()
+        self._show()
 
     def close(self) -> None:
         """Программа закрывается посреди игры: итог всё равно сохраняем."""
         self._later.stop()
+        self._safe.stop()
         done = self._stats.box.end()
         if done:
             self.history.add(done)
@@ -270,4 +342,5 @@ class Lag(QObject):
     playing = Property(bool, lambda self: self._stats.box.session is not None, notify=changed)
     events = Property(QObject, lambda self: self._events, constant=True)
     sessions = Property(QObject, lambda self: self._sessions, constant=True)
+    shown = Property("QVariantMap", _get_shown, notify=changed)
     last = Property("QVariantMap", _last, notify=changed)

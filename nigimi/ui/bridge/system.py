@@ -11,6 +11,7 @@ from ...core import log
 from ...core.config import Config
 from ...core.i18n import explain, tr
 from ...net import dns
+from ...sound import cable, com, wiring
 from ...system import cleanup, power, profiles, startup, tools, tweaks, winapi
 from ..models import DictListModel
 from .base import Jobs
@@ -474,6 +475,10 @@ class Rollback(QObject):
             return "gamepad-2", profiles.BY_KEY[entry["game"]].name, tr("rb_profile", n=len(entry.get("after", {})))
         if kind == "startup":
             return "rocket", entry.get("name", ""), tr("rb_startup")
+        if kind == "sound":
+            return "mic", tr("nav_sounds"), tr("rb_sound")
+        if kind == "cable":
+            return "cable", "VB-CABLE", tr("rb_cable")
         return "swords", tr("nav_game"), tr("rb_session")
 
     def _fill(self) -> None:
@@ -545,6 +550,12 @@ def undo_entry(journal, entry: dict) -> None:
         profiles.undo(entry)
     elif kind == "startup":
         startup.undo(entry)
+    elif kind == "sound":
+        with com.apartment():
+            wiring.disconnect(entry)
+    elif kind == "cable":
+        with com.apartment():
+            cable.remove()
     else:
         raise ValueError(f"не знаю, как вернуть {kind}")
     journal.close(entry["id"])

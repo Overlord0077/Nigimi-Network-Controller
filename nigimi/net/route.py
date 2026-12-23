@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from ..core import log
-from .ping import ANSWER, Pinger, is_private
+from .ping import ANSWER, TARGETS, Pinger, is_private, line_loss
 
 LOG = log.get("route")
 LONGEST = 24
@@ -70,35 +70,45 @@ def path(address: str, stopped: Callable[[], bool] = lambda: False) -> list[Hop]
 
 def measure(address: str, hops: list[Hop], rounds: int = 25, gap: float = 0.25,
             progress: Callable[[float], None] = lambda share: None,
-            stopped: Callable[[], bool] = lambda: False) -> None:
-    """Пингует все отвечающие узлы одновременно, поэтому потери сравнимы между собой."""
+            stopped: Callable[[], bool] = lambda: False) -> float:
+    """Пингует все отвечающие узлы одновременно, поэтому потери сравнимы между собой.
+
+    Вместе с ними меряет общие адреса. Возвращает потери на линии: по ним видно, врёт ли узел, за которым тишина.
+    """
     pause = threading.Event()
     done = [0]
     alive = [hop for hop in hops if hop.address]
+    lines: dict[str, list[float]] = {target: [] for target in TARGETS if target != address}
 
-    def watch(hop: Hop) -> None:
+    def watch(job: tuple[str, int, list[float]]) -> None:
+        goal, ttl, samples = job
         pinger = Pinger()
         try:
             for _ in range(rounds):
                 if stopped():
                     return
-                took = pinger.ping(address, 800, 0 if hop.final else hop.number)
-                hop.samples.append(took)
+                samples.append(pinger.ping(goal, 800, ttl))
                 done[0] += 1
-                progress(done[0] / (rounds * len(alive)))
+                progress(done[0] / (rounds * len(jobs)))
                 pause.wait(gap)
         finally:
             pinger.close()
 
-    if alive:
-        with ThreadPoolExecutor(max_workers=len(alive)) as pool:
-            list(pool.map(watch, alive))
+    jobs = [(address, 0 if hop.final else hop.number, hop.samples) for hop in alive]
+    jobs += [(target, 0, samples) for target, samples in lines.items()]
+    with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        list(pool.map(watch, jobs))
+    return line_loss(list(lines.values()), rounds)
 
 
-def real_loss(hops: list[Hop]) -> list[float]:
+def real_loss(hops: list[Hop], line: float = -1.0) -> list[float]:
     """Настоящие потери на каждом узле. Узлы часто отвечают на пинг через раз, а чужие пакеты пропускают
-    все. Поэтому потеря считается, только если она видна и на всех узлах дальше."""
-    out, least = [], 100.0
+    все. Поэтому потеря считается, только если она видна и на всех узлах дальше.
+
+    Если сам адрес молчит, за последним узлом проверить уже нечем. Тогда судим по line, потерям до общих адресов.
+    """
+    least = 100.0 if line < 0 or any(hop.final for hop in hops) else line
+    out = []
     for hop in reversed(hops):
         if hop.address:
             least = min(least, hop.loss)
@@ -115,15 +125,16 @@ class Verdict:
     ping: float = -1.0
     spread: float = 0.0
     hop: int = 0
+    lone: bool = False  # теряет только сам адрес: может быть, он просто отвечает не на каждый пинг
 
 
-def judge(hops: list[Hop]) -> Verdict:
+def judge(hops: list[Hop], line: float = -1.0) -> Verdict:
     """Кто виноват. Первые частные адреса это дом, следующие несколько узлов это провайдер."""
     alive = [hop for hop in hops if hop.address and hop.samples]
     if not alive or all(hop.ping < 0 for hop in alive):
         return Verdict(SILENT)
     last = next(hop for hop in reversed(alive) if hop.ping >= 0)
-    losses = real_loss(alive)
+    losses = real_loss(alive, line)
     total = losses[-1]
     if total < NOTABLE:
         first = alive[0]
@@ -136,7 +147,8 @@ def judge(hops: list[Hop]) -> Verdict:
     else:
         outside = [hop for hop in alive if hop is not alive[0] or not is_private(hop.address)]
         where = PROVIDER if outside.index(guilty) < 3 else FAR
-    return Verdict(where, total, last.ping, last.spread, guilty.number)
+    lone = guilty.final and guilty is alive[-1] and 0 <= line < NOTABLE
+    return Verdict(FAR if lone else where, total, last.ping, last.spread, guilty.number, lone)
 
 
 def nearest(address: str) -> tuple[str, int] | None:

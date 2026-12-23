@@ -81,8 +81,8 @@ Item {
                     Column {
                         id: aboutList
                         anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
-                        OptionRow { icon: "download"; title: Tr.s.set_updates; text: App.updateVersion !== "" ? Tr.f("update_chip", { v: App.updateVersion }) : Tr.f("set_version", { v: App.version })
-                            NeonButton { compact: true; kind: App.updateVersion !== "" ? "solid" : "quiet"; text: App.updateVersion !== "" ? Tr.s.set_get : Tr.s.set_check; onClicked: App.updateVersion !== "" ? App.openUpdate() : App.checkUpdate(true) }
+                        OptionRow { icon: "download"; title: Tr.s.set_updates; text: App.updating ? App.updateText : (App.updateVersion !== "" ? Tr.f("update_chip", { v: App.updateVersion }) : Tr.f("set_version", { v: App.version }))
+                            NeonButton { compact: true; kind: App.updateVersion !== "" ? "solid" : "quiet"; busy: App.updating; enabled: !App.updating; text: App.updateVersion !== "" ? Tr.s.set_get : Tr.s.set_check; onClicked: App.updateVersion !== "" ? App.getUpdate() : App.checkUpdate(true) }
                             NeonSwitch { anchors.verticalCenter: parent.verticalCenter; checked: Settings.checkUpdates; label: Tr.s.set_updates; onToggled: (v) => Settings.set("check_updates", v) } }
                         Item {
                             width: parent.width

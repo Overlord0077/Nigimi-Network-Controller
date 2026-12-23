@@ -16,10 +16,10 @@ from . import __version__
 from .core import paths
 from .system import winapi
 
-PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "profiles", "check", "check:memory", "network:programs",
-         "network:link", "network:dns", "tweaks", "files:clean", "files:disk", "files:games", "tools:tools", "tools:startup",
-         "rollback", "settings:main", "settings:mini", "settings:keys")
-SLOW = ("game", "network", "files", "tools", "profiles", "check:memory")  # этим страницам нужно время собрать данные
+PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "sounds:list", "sounds:setup", "profiles", "check",
+         "check:memory", "network:programs", "network:link", "network:dns", "tweaks", "files:clean", "files:disk",
+         "files:games", "tools:tools", "tools:startup", "rollback", "settings:main", "settings:mini", "settings:keys")
+SLOW = ("game", "sounds", "network", "files", "tools", "profiles", "check:memory")  # этим нужно время собрать данные
 
 
 class Report:
@@ -72,6 +72,15 @@ def _network() -> dict:
     return {"muted": len(muted["muted"]), "limited": len(limited["limited"])}
 
 
+def _trust() -> int:
+    """Список подписей Mozilla попал в сборку: по нему обновление узнаёт GitHub."""
+    from .system import update
+
+    known = len(update.trust().get_ca_certs())
+    _need(known > 100, f"подписей всего {known}")
+    return known
+
+
 def run(folder: str) -> int:
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QSystemTrayIcon
@@ -83,6 +92,7 @@ def run(folder: str) -> int:
     out.mkdir(parents=True, exist_ok=True)
     report = Report(out)
     report.check("network", _network)
+    report.check("trust", _trust)
 
     started = time.monotonic()
     program = app.Program(["--selftest"])

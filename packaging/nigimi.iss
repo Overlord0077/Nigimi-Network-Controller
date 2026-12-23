@@ -39,6 +39,8 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 CloseApplications=no
+; старые файлы к этому времени уже убраны: отмена посередине оставила бы половину программы
+AllowCancelDuringInstall=no
 ShowLanguageDialog=auto
 
 [Languages]
@@ -84,6 +86,8 @@ Name: "{autodesktop}\Nigimi"; Filename: "{app}\Nigimi.exe"; AppUserModelID: "Ove
 Filename: "{app}\Nigimi.exe"; Parameters: "--after-install --autostart"; StatusMsg: "{cm:Preparing}"; Flags: runhidden; Tasks: autostart
 Filename: "{app}\Nigimi.exe"; Parameters: "--after-install"; StatusMsg: "{cm:Preparing}"; Flags: runhidden; Tasks: not autostart
 Filename: "{app}\Nigimi.exe"; Description: "{cm:LaunchProgram,Nigimi}"; Flags: nowait postinstall skipifsilent runascurrentuser
+; обновление кнопкой из самой программы: после установки она открывается снова
+Filename: "{app}\Nigimi.exe"; Parameters: "--updated"; Flags: nowait runascurrentuser; Check: Relaunch
 
 ; папку, которая была до установки, Inno сам не убирает
 [UninstallDelete]
@@ -93,6 +97,11 @@ Type: dirifempty; Name: "{app}"
 const
   Installed = 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
   Ours = '{6E696769-6D69-4E33-8001-4F7665726C64}_is1';
+
+function Relaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
 
 { Закрывает программы, чей путь подходит под маску, кроме самих установщиков. False, если что-то ещё работает. }
 function Stop(Mask: String): Boolean;

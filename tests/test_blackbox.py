@@ -1,5 +1,7 @@
 """Чёрный ящик: причины подвисаний, счёт сессии и живой счётчик кадров без Windows."""
 
+import json
+
 import pytest
 
 from nigimi.system import blackbox, fps, winapi
@@ -38,11 +40,13 @@ def test_swapping_is_one_reason_not_two():
 
 
 def test_home_network_is_told_from_provider():
-    fine, home, away = Sample(ping=30, router=1), Sample(ping=-1, router=-1), Sample(ping=-1, router=1)
+    fine, home, away = Sample(ping=30, router=1), Sample(ping=-1, router=-1, loss=25), Sample(ping=-1, router=1, loss=25)
     assert [r.key for r in judge([fine] * 9 + [home] * 3)] == ["router"]
     assert [r.key for r in judge([fine] * 9 + [away] * 3)] == ["loss"]
     # роутер вообще не отвечает на пинг, но интернет в порядке: никто не виноват
     assert judge([Sample(ping=30, router=-1)] * 12) == []
+    # сервер игры или узел перед ним отвечает на пинг через раз, а линия чистая: потерь нет
+    assert judge([fine, Sample(ping=-1, router=1)] * 6) == []
 
 
 def test_box_catches_freezes_but_not_loading_or_alt_tab():
@@ -76,17 +80,61 @@ def test_question_uses_last_seconds():
         box.add(Sample(fps=100, vram=99))
     event = box.ask()
     assert event.asked and [r.key for r in event.reasons] == ["vram"] and event.fps == 100
-    assert box.events[0] is event
+    assert box.session.events[0] is event and event.seen["vram"] == 99
+    assert Box().ask() is None
+
+
+def test_short_game_is_kept_only_with_events():
+    box = Box()
+    box.begin("CS2")
+    box.add(Sample(fps=200))
+    assert box.end() is None
+    box.begin("CS2")
+    box.add(Sample(fps=200))
+    box.ask()
+    assert len(box.end().events) == 1
+
+
+def played(number, events=1):
+    game = blackbox.Session(f"игра {number}", number, "game.exe", 600, 100.0, 80.0, 1, "memory")
+    for at in range(events):
+        game.note(blackbox.Event(at, False, 700.0, 60.0, [blackbox.Reason("memory", 95, {"share": 95, "free": 5e8})],
+                                 {"memory": [("Chrome", 2e9)]}, {"ram": 95}))
+    return game
 
 
 def test_history_survives_restart():
     history = History()
     for number in range(History.KEEP + 5):
-        history.add(blackbox.Session(f"игра {number}", number, 600, 100.0, 80.0, 1, "gpu"))
+        history.add(played(number, 50))
     again = History()
-    assert len(again.rows) == History.KEEP and again.rows[0]["name"] == f"игра {History.KEEP + 4}"
-    (again._path).write_text("{не json", encoding="utf-8")
+    assert len(again.rows) == History.KEEP and again.rows[0].name == f"игра {History.KEEP + 4}"
+    fresh = again.rows[0].events
+    assert len(fresh) == blackbox.Session.KEEP and fresh[0].at == 49 and fresh[0].reasons[0].facts["share"] == 95
+    assert fresh[0].blame["memory"][0][0] == "Chrome" and fresh[0].seen == {"ram": 95}
+    assert again.rows[History.DETAILS - 1].events and not again.rows[History.DETAILS].events
+    again._path.write_text("{не json", encoding="utf-8")
     assert History().rows == []
+
+
+def test_history_reads_old_and_broken_rows():
+    history = History()
+    history._path.write_text(json.dumps([
+        {"name": "GTA V", "started": 5.0, "seconds": 700, "fps": 70.0, "low": 40.0, "freezes": 2, "reason": "gpu"},
+        "мусор", {"name": "без начала"}, {"name": "x", "started": 1.0, "events": [{"at": 1}]},
+        {"name": "CS2", "started": 4.0, "из будущего": 1}]), encoding="utf-8")
+    assert [(row.name, row.events) for row in History().rows] == [("GTA V", []), ("CS2", [])]
+
+
+def test_running_game_is_one_row():
+    """Идущую игру пишут по нескольку раз, а запоздалый снимок не затирает итог."""
+    history = History()
+    first, last = played(7), played(7, 3)
+    first.seconds = 300
+    history.add(first)
+    history.add(last)
+    history.add(first)
+    assert [row.seconds for row in history.rows] == [600]
 
 
 HEAD = "Application,ProcessID,SwapChainAddress,Runtime,msBetweenPresents"

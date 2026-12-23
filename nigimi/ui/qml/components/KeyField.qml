@@ -6,6 +6,8 @@ FocusScope {
     property string value: ""
     property string error: ""
     property bool recording: false
+    property bool alone: false  // хватит и одной клавиши, без Ctrl и Alt
+    property var read: (event) => App.keyName(event.key, event.nativeScanCode, event.modifiers, root.alone)
     signal picked(string value)
     width: 190
     height: 38
@@ -25,7 +27,7 @@ FocusScope {
         event.accepted = true
         if (event.key === Qt.Key_Escape) { recording = false; return }
         if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) { recording = false; root.picked(""); return }
-        var text = App.keyName(event.key, event.nativeScanCode, event.modifiers)
+        var text = root.read(event)
         if (text !== "") { recording = false; root.picked(text) }
     }
 

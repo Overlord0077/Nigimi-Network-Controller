@@ -36,6 +36,38 @@ def test_lazy_router_is_not_blamed():
     assert route.real_loss(way) == [0, 0, 0, 0, 0]
 
 
+def test_silent_server_is_judged_by_the_line():
+    """Сервер на пинг не отвечает, последний узел перед ним отвечает через раз. Винить провайдера не в чем."""
+    way = [hop(1, "192.168.1.1", ping=1), hop(2, "80.1.1.2"), hop(3, "80.1.1.3"), hop(4, "80.1.1.4", 11)]
+    assert route.judge(way, 0.0).where == route.GOOD and route.real_loss(way, 0.0) == [0, 0, 0, 0]
+    # а когда теряет и сама линия, потери настоящие, и начинаются они там, где видно
+    way = [hop(1, "192.168.1.1", ping=1), hop(2, "80.1.1.2", 5), hop(3, "80.1.1.3", 6), hop(4, "80.1.1.4", 13)]
+    verdict = route.judge(way, 20.0)
+    assert (verdict.where, verdict.hop, round(verdict.loss)) == (route.PROVIDER, 2, 20)
+
+
+def test_stingy_server_is_not_called_a_loss():
+    """Чисто всё, кроме самого сервера: может быть, он просто бережёт силы."""
+    way = [hop(1, "192.168.1.1", ping=1), hop(2, "80.1.1.2"), hop(3, "185.71.66.20", 9, final=True)]
+    verdict = route.judge(way, 0.0)
+    assert verdict.where == route.FAR and verdict.lone
+    assert not route.judge(way, 30.0).lone and not route.judge(way).lone
+
+
+def test_line_is_measured_together_with_the_way(monkeypatch):
+    class Wire:
+        def ping(self, address, _timeout=900, ttl=0):
+            return -1.0 if address == "185.71.66.20" else 20.0
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(route, "Pinger", Wire)
+    hops, seen = [Hop(1, "192.168.1.1"), Hop(2)], []
+    assert route.measure("185.71.66.20", hops, rounds=6, gap=0, progress=seen.append) == 0
+    assert hops[0].samples == [-1.0] * 6 and not hops[1].samples and max(seen) == 1.0
+
+
 def test_jumpy_wifi_without_losses():
     way = [hop(1, "192.168.1.1", 0, 5, 40), hop(2, "80.1.1.2"), hop(3, "9.9.9.9", final=True)]
     assert route.judge(way).where == route.HOME

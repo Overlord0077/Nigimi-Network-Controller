@@ -91,6 +91,18 @@ Start-Sleep 5
 $running = @(Get-Process Nigimi -ErrorAction SilentlyContinue)
 Check "второй запуск открыл окно, а не вторую копию" ($running.Count -eq 1 -and $running[0].MainWindowHandle -ne 0) "окно: $($running[0].MainWindowTitle)"
 
+Write-Host "Обновляю кнопкой из самой программы"
+$desktop = "$env:PUBLIC\Desktop\Nigimi.lnk"
+Check "ярлык на рабочем столе был" (Test-Path $desktop)
+Remove-Item $desktop -ErrorAction SilentlyContinue
+$code = Run $Setup "/SILENT /NORESTART /MERGETASKS=autostart,!desktopicon /RELAUNCH=1"
+Start-Sleep 8
+$running = @(Get-Process Nigimi -ErrorAction SilentlyContinue)
+Check "открылась сама, окно видно" ($code -eq 0 -and $running.Count -eq 1 -and $running[0].MainWindowHandle -ne 0) "код $code, процессов: $($running.Count)"
+Check "убранный ярлык не вернулся" (-not (Test-Path $desktop))
+Check "автозапуск остался" ((schtasks /Query /TN Nigimi 2>$null | Out-String) -match "Nigimi")
+Check "виртуальный микрофон в комплекте" (Test-Path "$env:ProgramFiles\Nigimi\app\bin\VBCABLE_Driver_Pack46.zip")
+
 Write-Host "Обновляю поверх работающей"
 $code = Run $Setup $silent
 Check "обновление" ($code -eq 0 -and -not (Get-Process Nigimi -ErrorAction SilentlyContinue)) "код $code"

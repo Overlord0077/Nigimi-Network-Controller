@@ -1,0 +1,10 @@
+VB-CABLE Virtual Audio Device
+Copyright (C) 2010-2026 Vincent Burel (VB-Audio Software)
+
+The origin of VB-CABLE: www.vb-cable.com
+VB-CABLE is a donationware, all participations are welcome.
+
+Nigimi ships the original archive VBCABLE_Driver_Pack46.zip as it is published by its author,
+without any change. It is installed only when the user turns the soundboard on, and removed
+together with Nigimi or on the "Undo" page. The terms of use are in the readme file inside
+the archive and at https://vb-audio.com/Services/licensing.htm

@@ -72,6 +72,14 @@ def uninstall(restore: bool) -> int:
     # программа могла упасть посреди игры: временное возвращаем всегда, даже если твики просили оставить
     GameMode(Config(), journal, lambda _rules: {}, lambda *_: None).recover()
     failed = undo_everything(journal, undo_entry) if restore else 0
+    # виртуальный микрофон ставила программа, с ней он и уходит. Иначе основным остался бы он, и человек онемел
+    for place in (("sound", "mic"), ("cable", "vb")):
+        if entry := journal.active(*place):
+            try:
+                undo_entry(journal, entry)
+            except OSError:
+                LOG.exception("Перед удалением: %s", place[0])
+                failed += 1
     for job in (autostart.disable, power.remove_ours):
         try:
             job()

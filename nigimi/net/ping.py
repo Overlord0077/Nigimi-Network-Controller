@@ -17,6 +17,8 @@ from ..system import winapi
 LOG = log.get("ping")
 TARGETS = ("1.1.1.1", "8.8.8.8", "9.9.9.9", "77.88.8.8")
 ANSWER, ALMOST = 0, 11013  # дошли до места; срок пакета кончился по дороге
+LATE = 1500  # ответ позже этого для игры всё равно что потерян, миллисекунды
+WINDOW = 20  # по стольким последним замерам считаем потери
 
 
 def _number(address: str) -> int:
@@ -98,37 +100,52 @@ def summary(samples: list[float]) -> dict[str, float]:
     return {"ping": sum(good) / len(good), "jitter": sum(steps) / len(steps) if steps else 0.0, "loss": loss}
 
 
-def quickest(pinger: Pinger, tries: int = 3) -> str:
-    """Ближайший из общих адресов. Пусто, если интернета нет."""
-    best, address = 0.0, ""
-    for target in TARGETS:
-        took = [t for t in (pinger.ping(target, 700) for _ in range(tries)) if t >= 0]
-        if took and (not address or min(took) < best):
-            best, address = min(took), target
-    return address
+def line_loss(lines: list[list[float]], window: int = WINDOW) -> float:
+    """Потери на самой линии, в процентах. -1, если судить пока не по чему.
+
+    Один адрес может отвечать через раз сам по себе: бережёт силы или занят. А то, что теряется дома или
+    у провайдера, теряется на пути ко всем адресам сразу. Поэтому верим не худшему из них, а среднему,
+    и никогда одному. Адрес, который не ответил ни разу, не считаем: в некоторых сетях он просто закрыт.
+    """
+    seen = sorted(summary(line[-window:])["loss"] for line in lines if len(line) >= 5 and any(v >= 0 for v in line))
+    return seen[(len(seen) - 1) // 2] if len(seen) > 1 else -1.0
 
 
 class PingWatch:
-    """Меряет пинг раз в секунду в своём потоке: до роутера, до интернета и, если знает куда, до сервера игры."""
+    """Меряет пинг раз в секунду: до роутера, до нескольких общих адресов и, если знает куда, до сервера игры.
 
-    PATIENCE = 6  # столько промахов подряд, прежде чем искать другой адрес
+    У каждого адреса свой поток: пока один молчит, остальные меряются дальше.
+    """
+
+    PATIENCE = 6  # столько промахов подряд, прежде чем показывать пинг до другого адреса
 
     def __init__(self, keep: int = 60) -> None:
-        self.internet: deque[float] = deque(maxlen=keep)
+        self.lines: dict[str, deque[float]] = {address: deque(maxlen=keep) for address in TARGETS}
         self.router: deque[float] = deque(maxlen=keep)
         self.server: deque[float] = deque(maxlen=keep)
         self.target = ""
-        self.heard = False  # ответил ли интернет хоть раз: где пинг закрыт, тишина ничего не говорит о потерях
         self._goal: tuple[str, int] | None = None  # адрес сервера и номер узла на пути к нему
+        self._frank = False  # сервер хоть раз ответил на всё подряд, значит его молчание и правда потеря
         self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
+        self._threads: list[threading.Thread] = []
+
+    @property
+    def internet(self) -> list[float]:
+        """Замеры до ближайшего из общих адресов. Пусто, пока интернет не ответил ни разу."""
+        return list(self.lines[self.target]) if self.target else []
 
     def start(self) -> None:
-        if self._thread and self._thread.is_alive() and not self._stop.is_set():
+        if self._threads and not self._stop.is_set():
             return
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(self._stop,), name="ping", daemon=True)
-        self._thread.start()
+        for samples in (*self.lines.values(), self.router, self.server):
+            samples.clear()  # с прошлого раза мог пройти час, старые потери уже ни о чём не говорят
+        self._stop = stop = threading.Event()
+        jobs = [("ping-router", self._watch_router), ("ping-server", self._watch_server)]
+        jobs += [(f"ping-{address}", lambda stop, pinger, address=address: self._watch_line(stop, pinger, address))
+                 for address in TARGETS]
+        self._threads = [threading.Thread(target=self._run, args=(stop, job), name=name, daemon=True) for name, job in jobs]
+        for thread in self._threads:
+            thread.start()
 
     def stop(self) -> None:
         self._stop.set()
@@ -137,37 +154,65 @@ class PingWatch:
         """Куда мерить пинг игры. Пустой адрес: некуда. ttl: сервер молчит, но отвечает узел прямо перед ним."""
         goal = (address, ttl) if address else None
         if goal != self._goal:
-            self._goal = goal
+            self._goal, self._frank = goal, False
             self.server.clear()
 
     @property
     def goal(self) -> tuple[str, int] | None:
         return self._goal
 
-    def _run(self, stop: threading.Event) -> None:
+    def loss(self, window: int = WINDOW) -> float:
+        """Потери, в которых можно быть уверенной. Молчание узла по дороге к серверу за потерю не считается."""
+        line = line_loss([list(samples) for samples in self.lines.values()], window)
+        goal, server = self._goal, list(self.server)[-window:]
+        if goal and not goal[1] and self._frank and len(server) >= 5:
+            return max(line, summary(server)["loss"])
+        return line
+
+    # --- потоки --------------------------------------------------------------------------------------
+
+    @staticmethod
+    def _run(stop: threading.Event, job) -> None:
         pinger = Pinger()
-        misses = 0
         try:
             while not stop.is_set():
                 started = time.monotonic()
-                if not self.target or misses >= self.PATIENCE:
-                    # адрес меняем, только если прежний молчит, а другой отвечает: иначе цифра будет прыгать
-                    if not self.target or pinger.ping(self.target) < 0:
-                        self.target = quickest(pinger) or self.target or TARGETS[0]
-                    misses = 0
-                value = pinger.ping(self.target)
-                misses = misses + 1 if value < 0 else 0
-                self.heard = self.heard or value >= 0
-                self.internet.append(value)
-                router, _ = gateway()
-                self.router.append(pinger.ping(router, 400) if router else -1.0)
-                goal = self._goal
-                if goal:
-                    took = pinger.ping(goal[0], 700, goal[1])
-                    if goal == self._goal:
-                        self.server.append(took)
+                job(stop, pinger)
                 stop.wait(max(0.05, 1.0 - (time.monotonic() - started)))
         except Exception:  # noqa: BLE001
             LOG.exception("Пинг остановился")
         finally:
             pinger.close()
+
+    def _watch_line(self, stop: threading.Event, pinger: Pinger, address: str) -> None:
+        took = pinger.ping(address, LATE)
+        if not stop.is_set():
+            self.lines[address].append(took)
+            self._pick()
+
+    def _watch_router(self, stop: threading.Event, pinger: Pinger) -> None:
+        router, _ = gateway()
+        took = pinger.ping(router, 400) if router else -1.0
+        if not stop.is_set():
+            self.router.append(took)
+
+    def _watch_server(self, stop: threading.Event, pinger: Pinger) -> None:
+        goal = self._goal
+        if not goal:
+            return
+        took = pinger.ping(goal[0], LATE, goal[1])
+        if goal == self._goal and not stop.is_set():
+            self.server.append(took)
+            recent = list(self.server)[-WINDOW:]
+            self._frank = self._frank or (len(recent) == WINDOW and min(recent) >= 0)
+
+    def _pick(self) -> None:
+        """Показываем пинг до ближайшего адреса и держимся за него, пока он отвечает: иначе цифра прыгает."""
+        now = list(self.lines[self.target])[-self.PATIENCE:] if self.target else []
+        if now and (len(now) < self.PATIENCE or max(now) >= 0):
+            return
+        near = {address: min(good) for address, samples in self.lines.items()
+                if (good := [v for v in list(samples)[-self.PATIENCE:] if v >= 0]) and samples[-1] >= 0}
+        # первый ответ ещё ни о чём не говорит: ждём, пока отзовутся остальные
+        if near and (self.target or min(len(samples) for samples in self.lines.values()) >= 2):
+            self.target = min(near, key=near.get)

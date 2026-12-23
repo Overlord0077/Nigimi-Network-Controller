@@ -332,15 +332,15 @@ class Limiter:
                         break
                 addr = bytes(addrs[i * step:(i + 1) * step])
                 outbound = bool(addr[divert.FLAGS_OFFSET] & divert.OUTBOUND_BIT)
-                port = shaper.local_port(data, at, outbound)
-                app = self._owner.get(port) if port else None
+                about = shaper.about(data, at, outbound)
+                app = self._owner.get(about[0]) if about else None
                 lane = (app.up if outbound else app.down) if app else None
                 item = (bytes(data[at:at + size]), addr)
                 at += size
                 if lane is None:
                     ready.append(item)
                     continue
-                verdict = lane.offer(now, size, item)
+                verdict = lane.offer(now, size, item, *about[1:])
                 if verdict == shaper.SEND:
                     ready.append(item)
                 elif verdict == shaper.WAIT:

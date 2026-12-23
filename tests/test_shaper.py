@@ -1,4 +1,5 @@
 import random
+from collections import deque
 
 import pytest
 
@@ -6,16 +7,16 @@ from nigimi.net import shaper
 from nigimi.net.shaper import DROP, SEND, WAIT, Lane
 
 
-def simulate(rate, offered, seconds, size=1400, step=0.001, max_delay=0.6):
+def simulate(rate, offered, seconds, size=1400, step=0.001, **more):
     """Подаёт пакеты с заданной скоростью и считает, сколько прошло за секунду."""
-    lane = Lane(rate, max_delay=max_delay, seed=1)
+    lane = Lane(rate)
     now, owed, out = 100.0, 0.0, 0
     end = now + seconds
     while now < end:
         owed += offered * step
         while owed >= size:
             owed -= size
-            if lane.offer(now, size, size) == SEND:
+            if lane.offer(now, size, size, **more) == SEND:
                 out += size
         out += sum(lane.due(now))
         now += step
@@ -26,7 +27,15 @@ def simulate(rate, offered, seconds, size=1400, step=0.001, max_delay=0.6):
 def test_rate_is_kept(rate):
     got, lane = simulate(rate, offered=rate * 4, seconds=12)
     assert got == pytest.approx(rate, rel=0.06)
+    assert lane.queued <= lane.room
+
+
+def test_stubborn_sender_does_not_wait_long():
+    # голос и игра по UDP сами не сбавляют: лишнее выбрасываем, чтобы не копить задержку
+    got, lane = simulate(500_000, offered=2_000_000, seconds=12, patient=False)
+    assert got == pytest.approx(500_000, rel=0.06)
     assert lane.dropped > 0
+    assert lane.queued <= 0.61 * 500_000
 
 
 def test_slow_program_is_not_touched():
@@ -38,7 +47,7 @@ def test_slow_program_is_not_touched():
 
 def test_coarse_timer_does_not_lower_speed():
     # таймер Windows просыпается раз в 15,6 мс: средняя скорость от этого не должна падать
-    lane = Lane(800_000, seed=2)
+    lane = Lane(800_000)
     now, out, owed = 10.0, 0, 0.0
     for _ in range(640):
         owed += 2_000_000 * 0.0156
@@ -65,7 +74,8 @@ def test_order_is_kept():
     for i in range(30):
         if lane.offer(5.0, 1000, i) == SEND:
             sent.append(i)
-    sent += lane.due(6.0)
+    for i in range(40):
+        sent += lane.due(5.0 + i / 100)
     assert sent == list(range(30))
 
 
@@ -76,6 +86,95 @@ def test_flush_returns_everything():
     waiting = lane.flush()
     assert waiting == sorted(waiting)
     assert lane.queued == 0 and lane.next_time() is None
+
+
+def test_download_does_not_hold_other_connections():
+    lane = Lane(100_000)
+    for i in range(200):
+        lane.offer(0.0, 1400, ("файл", i), key="файл")
+    lane.offer(0.0, 500, ("страница", 0), key="страница")
+    lane.offer(0.0, 500, ("страница", 1), key="страница")
+    first = lane.due(0.1)
+    assert ("страница", 0) in first and ("страница", 1) in first
+    rest = [i for name, i in first + lane.due(9.0) if name == "файл"]
+    assert rest == sorted(rest)
+
+
+def test_connections_share_the_rate():
+    lane = Lane(300_000)
+    got = {"а": 0, "б": 0, "в": 0}
+    for i in range(3000):
+        now = 5 + i / 1000
+        for name, size in (("а", 1400), ("б", 700), ("в", 1400)):
+            if lane.offer(now, size, (name, size), key=name) == SEND:
+                got[name] += size
+        for name, size in lane.due(now):
+            got[name] += size
+    assert sum(got.values()) / 3 == pytest.approx(300_000, rel=0.06)
+    assert max(got.values()) < 1.15 * min(got.values())
+
+
+class Sender:
+    """Простой TCP: шлёт всё окно за круг, после потери сбавляет, если умеет."""
+
+    def __init__(self, window, rtt=0.05, listens=True):
+        self.window, self.rtt, self.listens = window, rtt, listens
+        self.flying, self.heard = 0, -1.0
+        self.arrive = deque()  # когда пакет дойдёт до нас
+        self.acks = deque()
+
+    def run(self, lane, seconds, began=50.0, step=0.001):
+        per, now = [], began
+        for tick in range(int(seconds / step)):
+            now = began + tick * step
+            while self.acks and self.acks[0] <= now:
+                self.acks.popleft()
+                self.flying -= 1400
+            free = self.window * step / self.rtt  # окно размазано по кругу, как в настоящей сети
+            while self.flying + 1400 <= self.window and free > 0:
+                self.flying += 1400
+                free -= 1400
+                self.arrive.append(now + self.rtt / 2)
+            passed = 0
+            while self.arrive and self.arrive[0] <= now:
+                self.arrive.popleft()
+                before = lane.dropped
+                if lane.offer(now, 1400, "пакет") == SEND:
+                    passed += 1
+                if lane.dropped > before:
+                    self.lost(now)
+            before = lane.dropped
+            passed += len(lane.due(now))
+            if lane.dropped > before:
+                self.lost(now)
+            self.acks.extend([now + self.rtt / 2] * passed)
+            if tick % 1000 == 0:
+                per.append(0)
+            per[-1] += passed * 1400
+        return per
+
+    def lost(self, now):
+        self.flying -= 1400
+        if self.listens and now > self.heard + 2 * self.rtt:
+            self.heard, self.window = now, max(5600, self.window * 0.7)
+
+
+@pytest.mark.parametrize("listens", [True, False], ids=["сбавляет", "не слышит намёков"])
+def test_limit_on_running_download_is_smooth(listens):
+    # загрузка идёт 10 МБ/с, включили 500 КБ/с: ни провалов, ни лишнего
+    lane = Lane(500_000)
+    per = Sender(500_000, listens=listens).run(lane, 12)
+    assert all(speed == pytest.approx(500_000, rel=0.08) for speed in per), per
+    assert lane.dropped < 40 * 1400  # раньше выбрасывались мегабайты, и загрузка замирала
+
+
+def test_short_answer_loses_nothing():
+    # ответ из нескольких пакетов терять нельзя: повтор придёт только через секунду
+    lane = Lane(20_000)
+    for i in range(12):
+        lane.offer(3.0 + i * 0.05, 1400, i)
+    lane.due(9.0)
+    assert lane.dropped == 0
 
 
 def test_zero_rate_is_refused():
@@ -137,12 +236,16 @@ def test_packet_batch_is_split():
     assert sizes == [len(p) for p in packets]
 
 
-def test_local_port():
-    assert shaper.local_port(ipv4(6, 1000, 443), 0, True) == ("tcp", 1000)
-    assert shaper.local_port(ipv4(6, 443, 1000), 0, False) == ("tcp", 1000)
-    assert shaper.local_port(ipv6(17, 5, 6), 0, True) == ("udp", 5)
-    assert shaper.local_port(ipv6(17, 5, 6, ext=True), 0, False) == ("udp", 6)
-    assert shaper.local_port(ipv4(1, 5, 6), 0, True) is None
+def test_about_packet():
+    who, key, patient = shaper.about(ipv4(6, 1000, 443), 0, True)
+    assert (who, patient) == (("tcp", 1000), True)
+    assert key != shaper.about(ipv4(6, 1000, 444), 0, True)[1]
+    assert shaper.about(ipv4(6, 443, 1000), 0, False)[0] == ("tcp", 1000)
+    assert shaper.about(ipv6(17, 5, 6), 0, True)[0] == ("udp", 5)
+    assert shaper.about(ipv6(17, 5, 6, ext=True), 0, False)[0] == ("udp", 6)
+    assert shaper.about(ipv4(17, 443, 6), 0, False)[2]  # QUIC сбавляет сам
+    assert not shaper.about(ipv4(17, 3074, 6), 0, False)[2]
+    assert shaper.about(ipv4(1, 5, 6), 0, True) is None
 
 
 def test_garbage_does_not_loop():
@@ -154,6 +257,6 @@ def test_garbage_does_not_loop():
 
 
 def test_drop_is_reported():
-    lane = Lane(10_000, max_delay=0.2, min_queue=0, seed=3)
+    lane = Lane(10_000, room=5_000)
     results = {lane.offer(0.0, 1000, i) for i in range(20)}
     assert DROP in results

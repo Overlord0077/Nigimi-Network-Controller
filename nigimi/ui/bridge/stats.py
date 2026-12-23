@@ -96,16 +96,16 @@ class Stats(QObject):
     def _second(self, meter: metrics.Metrics) -> None:
         data, frames = meter.read(), self._count_frames(self._game)
         inside = list(self.pings.server) if self.pings.goal else []
-        samples = inside or (list(self.pings.internet) if self.pings.heard else [])
-        routers = list(self.pings.router)
+        samples = inside or self.pings.internet
+        routers, loss = list(self.pings.router), self.pings.loss()
         event = self.box.add(Sample(
             at=time.time(), fps=frames.fps, low=frames.low, worst=frames.worst, cpu=data["cpu"], core=data["core"],
             gpu=data["gpu"], temp=data["gpu_temp"], hot=data["gpu_hot"],
             vram=100 * data["gpu_used"] / data["gpu_total"] if data["gpu_total"] else 0.0, ram=data["ram"],
             free=data["ram_total"] - data["ram_used"], commit=data["commit"], paging=data["paging"],
             disk=data["disk"], down=data["down"], up=data["up"], ping=samples[-1] if samples else 0.0,
-            router=routers[-1] if routers else 0.0, playing=self.playing))
-        self._jobs.ui(lambda: self._take(data, frames, samples, routers))
+            router=routers[-1] if routers else 0.0, loss=self.pings.loss(10), playing=self.playing))
+        self._jobs.ui(lambda: self._take(data, frames, samples, routers, loss))
         if event:
             self._jobs.ui(lambda: self.froze.emit(event))
 
@@ -131,14 +131,16 @@ class Stats(QObject):
         self._names = (cpu, gpu)
         self.named.emit()
 
-    def _take(self, data: dict, frames: fps.Now, samples: list[float], routers: list[float]) -> None:
+    def _take(self, data: dict, frames: fps.Now, samples: list[float], routers: list[float], loss: float) -> None:
         self._data, self._frames = data, frames
-        self._ping = icmp.summary(samples[-20:])
+        self._ping = {**icmp.summary(samples[-20:]), "loss": loss}
         good = [v for v in routers[-10:] if v >= 0]
         self._router = sum(good) / len(good) if good else -1.0
         for key in ("cpu", "gpu", "ram", "down", "up"):
             self._history[key].append(max(0.0, float(data[key])))
-        self._history["ping"].append(max(0.0, samples[-1]) if samples else 0.0)
+        # провал на графике это потеря. Если пакеты доходят, а промолчал только узел, линия остаётся ровной
+        silent = samples and samples[-1] < 0 and loss < 1
+        self._history["ping"].append(self._history["ping"][-1] if silent else max(0.0, samples[-1]) if samples else 0.0)
         self._history["fps"].append(max(0.0, frames.fps))
         self.changed.emit()
 

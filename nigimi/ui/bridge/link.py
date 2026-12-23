@@ -116,11 +116,11 @@ class Link(QObject):
 
         card = adapter.current()
         hops = route.path(target, self._stop.is_set)
-        route.measure(target, hops, progress=progress, stopped=self._stop.is_set)
+        line = route.measure(target, hops, progress=progress, stopped=self._stop.is_set)
         if self._stop.is_set():
             raise InterruptedError
-        return {"target": target, "game": target == self._server, "hops": hops, "verdict": route.judge(hops),
-                "card": card, "at": time.time()}
+        return {"target": target, "game": target == self._server, "hops": hops, "verdict": route.judge(hops, line),
+                "line": line, "card": card, "at": time.time()}
 
     def _done(self, result: dict) -> None:
         self._result, self._adapter = result, result["card"]
@@ -141,7 +141,7 @@ class Link(QObject):
 
     def _show_hops(self) -> None:
         hops = self._result.get("hops", [])
-        losses = route.real_loss(hops)
+        losses = route.real_loss(hops, self._result.get("line", -1.0))
         alive = [hop for hop in hops if hop.address]
         self._hops.reset([{"key": hop.number, "who": self._who(hop, bool(alive) and hop is alive[0]) if hop.address
                            else tr("link_quiet"), "address": hop.address, "ping": hop.ping, "loss": loss,
@@ -167,6 +167,8 @@ class Link(QObject):
             where = "vpn"
         tone = {"good": "ok", "silent": "warn", "vpn": "warn"}.get(where, "bad")
         values = {"loss": round(found.loss), "ping": max(0, round(found.ping)), "spread": round(found.spread)}
+        if where == route.FAR and found.lone:
+            where, tone = "lone", "warn"
         return {"title": tr(f"link_{where}", **values), "text": tr(f"link_{where}_text", **values), "tone": tone}
 
     def _report(self) -> str:

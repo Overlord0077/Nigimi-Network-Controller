@@ -1,0 +1,473 @@
+"""Саундпад на настоящей Windows: микрофон подделывает второй кабель, а слушаем так же, как Discord и игры.
+
+Нужны две вещи, которых на обычном компьютере нет, их ставит сборка: кабель Hi-Fi вместо микрофона
+и разрешение записывать звук. Поэтому без NIGIMI_SOUND эти проверки пропускаются.
+"""
+
+import array
+import ctypes
+import math
+import os
+import subprocess
+import sys
+import threading
+import time
+import wave
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ears import Ears, clicks, envelope, pitch, strength
+
+from nigimi.core.journal import Journal
+from nigimi.sound import cable, com, devices, library, mixer, wiring
+from nigimi.sound.decode import BadSound, Decoder
+from nigimi.sound.devices import PLAY, RECORD
+from nigimi.sound.player import ME, THEM, Player, even_out
+from nigimi.sound.shelf import Shelf
+from nigimi.ui.bridge.system import undo_entry
+
+pytestmark = pytest.mark.skipif("NIGIMI_SOUND" not in os.environ, reason="нет поддельного микрофона")
+SONG = Path(__file__).resolve().parents[1] / "tones" / "Песня #1 100% (тест).mp3"
+
+
+@pytest.fixture(autouse=True)
+def opened():
+    with com.apartment():
+        yield
+
+
+def device(flow, words):
+    return next(one for one in devices.every(flow) if words in one.name)
+
+
+class Wide(ctypes.Structure):
+    _pack_ = 1
+    _layout_ = "ms"
+    _fields_ = [("form", mixer.FORMAT), ("valid", ctypes.c_uint16), ("mask", ctypes.c_uint32), ("sub", com.GUID)]
+
+
+class Policy(devices._Policy):
+    change = com.Method(6, ctypes.c_wchar_p, com.POINTER, com.POINTER)
+
+
+@pytest.fixture(scope="module")
+def mic():
+    """Куда говорить и откуда это слышно. Вход и выход этого кабеля из коробки работают на разной частоте."""
+
+    def form(bits, kind):
+        plain = mixer.FORMAT(0xFFFE, 2, 48000, 48000 * 2 * bits // 8, 2 * bits // 8, bits, 22)
+        return Wide(plain, bits, 3, com.GUID.of(f"{{0000000{kind}-0000-0010-8000-00aa00389b71}}"))
+
+    with com.apartment():
+        mouth, ear = device(PLAY, "Hi-Fi"), device(RECORD, "Hi-Fi")
+        with com.make("{870af99c-171d-4f9e-af0d-e63df40c2bc9}", Policy, "частота") as policy:
+            for one in (mouth, ear):
+                policy.change(one.ident, ctypes.byref(form(16, 1)), ctypes.byref(form(32, 3)))
+        for one in (mouth, ear):
+            devices.choose(one.ident)
+        time.sleep(1)
+        yield mouth.ident, ear.ident
+
+
+@pytest.fixture(scope="module")
+def wire(mic, report):
+    """Ставит виртуальный микрофон так же, как это делает кнопка «Настроить»."""
+    with com.apartment():
+        assert cable.find() is None
+        began = time.monotonic()
+        found = cable.install()
+        report(f"виртуальный микрофон встал за {time.monotonic() - began:.1f} с")
+        assert devices.mains(PLAY) == [mic[0]] * 3, "установка забрала себе наушники"
+        assert devices.mains(RECORD) == [mic[1]] * 3
+        yield found
+
+
+@pytest.fixture()
+def linked(wire, mic, tmp_path):
+    journal = Journal()
+    wiring.connect(journal, mic[1], wire)
+    assert wiring.connected(mic[1], wire)
+    yield journal
+    if entry := journal.active(wiring.KIND, wiring.KEY):
+        undo_entry(journal, entry)
+
+
+def tone(hertz, seconds, level=0.4, rate=48000):
+    out = array.array("h")
+    for n in range(int(rate * seconds)):
+        value = int(32767 * level * math.sin(2 * math.pi * hertz * n / rate))
+        out.extend((value, value))
+    return out
+
+
+class Mouth:
+    """Человек говорит в микрофон: ровная нота."""
+
+    def __init__(self, ident, hertz=440, level=0.4):
+        self.output = mixer.Output(ident)
+        self.voice = self.output.voice(48000, 2)
+        data = tone(hertz, 1.0, level).tobytes()
+        block = (ctypes.c_char * len(data)).from_buffer_copy(data)
+        for _ in range(12):
+            self.voice.add(block)
+        self.voice.start()
+
+    def close(self):
+        self.voice.close()
+        self.output.close()
+
+
+def hear(ident, seconds, skip=0.6):
+    ears = Ears(ident)
+    try:
+        ears.hear(skip)
+        return ears.hear(seconds)
+    finally:
+        ears.close()
+
+
+class Told:
+    def __init__(self):
+        self.all = []
+
+    def __call__(self, state):
+        self.all.append(state)
+
+    def wait(self, test, seconds=6):
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if found := next((one for one in list(self.all) if test(one)), None):
+                return found
+            time.sleep(0.02)
+        raise AssertionError(f"не дождалась: {self.all[-5:]}")
+
+
+@pytest.fixture()
+def player():
+    told = Told()
+    one = Player(told)
+    one.told = told
+    yield one
+    one.close()
+
+
+def test_new_microphone_becomes_main(linked, wire, mic):
+    assert devices.mains(RECORD) == [wire.exit] * 3
+    assert devices.mains(PLAY) == [mic[0]] * 3
+
+
+def test_voice_goes_through_clean(linked, wire, mic, report):
+    near, far, box = Ears(mic[1]), Ears(wire.exit), {}
+
+    def listen(name, ears):
+        with com.apartment():
+            box[name] = ears.hear(4.5)
+
+    threads = [threading.Thread(target=listen, args=pair) for pair in (("near", near), ("far", far))]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.7)
+    mouth = Mouth(mic[0])
+    for thread in threads:
+        thread.join()
+    mouth.close()
+    near.close()
+    far.close()
+    starts = [next(n for n, value in enumerate(envelope(box[name])) if value > 0.05) * 10 for name in ("near", "far")]
+    voice = box["far"][starts[1] * 48 + 24000:][:48000 * 2]
+    note, clean = pitch(voice, 380, 500)
+    report(f"голос: опоздал на {starts[1] - starts[0]} мс, чистота {clean:.3f}, разрывов {len(clicks(voice, note))}")
+    assert starts[1] - starts[0] < 250
+    assert abs(note - 440) <= 2 and clean > 0.97
+    assert len(clicks(voice, note)) <= 1
+
+
+def test_sound_goes_where_it_should(linked, wire, mic, player, tmp_path, report):
+    long, song = tmp_path / "долгий.wav", 620
+    save_wave(long, tone(song, 9, 0.3))
+    player.route(THEM, wire.entry)
+    player.route(ME, mic[0])
+    player.volume(ME, 0.0)
+    for turn in ("первый", "второй"):
+        began = time.monotonic()
+        player.told.all.clear()
+        player.play(str(long))
+        player.told.wait(lambda one: one.get("playing"))
+        report(f"от нажатия до звука, {turn} раз: {1000 * (time.monotonic() - began):.0f} мс")
+    # слышат только другие, потом только сам человек
+    assert strength(hear(wire.exit, 0.4, skip=0.3), song) > 0.05
+    assert strength(hear(mic[1], 0.4, skip=0.1), song) < 0.01
+    devices.listen(mic[1], False)  # иначе звук из «наушников» вернётся в кабель через поддельный микрофон
+    player.volume(ME, 1.0)
+    player.volume(THEM, 0.0)
+    time.sleep(0.5)
+    assert strength(hear(mic[1], 0.4, skip=0.1), song) > 0.05
+    assert strength(hear(wire.exit, 0.4, skip=0.1), song) < 0.01
+
+
+def test_player_pause_seek_stop(player, mic):
+    song = str(SONG)
+    player.route(ME, mic[0])
+    player.play(song, 1.0)
+    first = player.told.wait(lambda one: one.get("playing") and one["at"] > 0.4)
+    assert 1.5 < first["length"] < 3
+    player.pause(True)
+    held = player.told.wait(lambda one: one.get("paused"))
+    time.sleep(0.6)
+    player.told.all.clear()
+    player.seek(0.2)
+    again = player.told.wait(lambda one: one.get("paused"))
+    assert again["at"] == pytest.approx(0.2, abs=0.05) and held["at"] > 0.3
+    player.pause(False)
+    done = player.told.wait(lambda one: one.get("playing") is False)
+    assert done["error"] is None and done["path"] == song
+    player.told.all.clear()
+    player.play(song, 1.0)
+    player.told.wait(lambda one: one.get("playing"))
+    player.stop()
+    player.told.wait(lambda one: one.get("playing") is False, 1)
+
+
+def test_new_sound_replaces_old(player, mic, tmp_path):
+    other = tmp_path / "другой.wav"
+    save_wave(other, tone(700, 1.5, 0.3))
+    player.route(ME, mic[0])
+    player.play(str(SONG), 1.0)
+    player.told.wait(lambda one: one.get("playing"))
+    player.play(str(other), 1.0)
+    player.told.wait(lambda one: one.get("playing") and one["path"] == str(other))
+    assert strength(hear(mic[1], 0.4, skip=0.3), 700) > 0.1
+
+
+def save_wave(path, samples, rate=48000, channels=2):
+    with wave.open(str(path), "wb") as file:
+        file.setnchannels(channels)
+        file.setsampwidth(2)
+        file.setframerate(rate)
+        file.writeframes(samples.tobytes())
+
+
+def test_broken_file_does_not_stop_player(player, mic, tmp_path):
+    bad = tmp_path / "битый.mp3"
+    bad.write_bytes("это не звук".encode() * 100)
+    player.route(ME, mic[0])
+    player.play(str(bad))
+    assert isinstance(player.told.wait(lambda one: one.get("error"))["error"], BadSound)
+    player.play(str(SONG), 1.0)
+    player.told.wait(lambda one: one.get("playing"))
+
+
+def test_quiet_and_loud_become_even(tmp_path):
+    quiet, loud = tmp_path / "тихо.wav", tmp_path / "громко.wav"
+    save_wave(quiet, tone(300, 2, 0.08))
+    save_wave(loud, tone(300, 2, 0.9))
+    with Decoder(str(quiet)) as one, Decoder(str(loud)) as two:
+        first, second = even_out(one), even_out(two)
+    assert first * 0.08 == pytest.approx(second * 0.9, rel=0.1)
+
+
+def test_scout_finds_and_measures(tmp_path):
+    folder = tmp_path / "Мои звуки"
+    folder.mkdir()
+    save_wave(folder / "гудок.wav", tone(300, 1.0))
+    (folder / "сломан.mp3").write_bytes("нет".encode() * 200)
+    shelf = Shelf()
+    shelf.add_folder(str(folder))
+
+    def measure(path):
+        with Decoder(path) as decoder:
+            return decoder.length
+
+    assert library.Scout(shelf, measure).run([], False, lambda: False, lambda _place: None)
+    mine = [one for one in Shelf().all() if one.path.startswith(str(folder))]
+    assert [library.title(one.path) for one in mine] == ["гудок"]
+    assert mine[0].length == pytest.approx(1.0, abs=0.05)
+
+
+def test_crash_keeps_voice_and_next_start_brings_mic_back(wire, mic):
+    # программа подключила микрофон и упала: человека всё равно слышно, ведь голос передаёт сама Windows
+    code = f"""if 1:
+        import os
+        from nigimi.core.journal import Journal
+        from nigimi.sound import cable, com, wiring
+        with com.apartment():
+            wiring.connect(Journal(), {mic[1]!r}, cable.find())
+        os._exit(1)"""
+    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2], check=False)
+    assert devices.mains(RECORD) == [wire.exit] * 3
+    mouth = Mouth(mic[0])
+    assert strength(hear(wire.exit, 0.5), 440) > 0.2
+    mouth.close()
+    # следующий запуск видит незакрытую запись и возвращает всё как было
+    entry = Journal().active(wiring.KIND, wiring.KEY)
+    undo_entry(Journal(), entry)
+    assert devices.mains(RECORD) == [mic[1]] * 3
+    assert devices.listening(mic[1])[0] is False
+    assert Journal().active(wiring.KIND, wiring.KEY) is None
+
+
+def test_own_choice_is_respected(wire, mic):
+    journal = Journal()
+    wiring.connect(journal, mic[1], wire)
+    devices.choose(mic[1], (2,))  # человек сам вернул микрофон для связи
+    undo_entry(journal, journal.active(wiring.KIND, wiring.KEY))
+    assert devices.mains(RECORD) == [mic[1]] * 3
+
+
+def test_disabled_microphone_wakes_up(wire):
+    devices.enable(wire.exit, False)
+    until = time.monotonic() + 5
+    while cable.find() and time.monotonic() < until:
+        time.sleep(0.1)
+    assert cable.find() is None
+    assert cable.install().exit == wire.exit
+
+
+def test_microphone_is_removed(wire, mic, report):
+    began = time.monotonic()
+    cable.remove()
+    report(f"виртуальный микрофон удалился за {time.monotonic() - began:.1f} с")
+    assert cable.find() is None
+    assert devices.mains(PLAY) == [mic[0]] * 3
+
+
+# --- вся программа целиком: кнопки те же, что нажимает человек --------------------------------------------
+
+
+class Desk:
+    """Запущенная программа и ожидание того, что должно случиться."""
+
+    def __init__(self, shots):
+        from nigimi import app
+
+        self.app, self.shots = app.Program(["--selftest"]), shots
+        self.app.config["welcome_done"] = True
+        self.told = []
+        self.app.app.toast.connect(lambda kind, text: self.told.append((kind, text)))
+        self.app.start()
+        self.app.show()
+
+    def rest(self, seconds):
+        from PySide6.QtCore import QEventLoop, QTimer
+
+        loop = QEventLoop()
+        QTimer.singleShot(int(seconds * 1000), loop.quit)
+        loop.exec()
+
+    def wait(self, test, seconds=15.0):
+        began = time.monotonic()
+        while time.monotonic() - began < seconds:
+            if test():
+                return time.monotonic() - began
+            self.rest(0.02)
+        mic, sounds = self.app.mic, self.app.sounds
+        raise AssertionError(f"не дождалась. {mic.state=} {mic.busy=} {mic.note=} {mic.linked=} {sounds.current=} {self.told}")
+
+    def shot(self, window, name):
+        self.rest(0.6)
+        if self.shots:
+            Path(self.shots).mkdir(exist_ok=True)
+            window.grabWindow().save(f"{self.shots}/{name}.png")
+
+
+@pytest.fixture()
+def desk():
+    one = Desk(os.environ.get("NIGIMI_SHOTS", ""))
+    yield one
+    one.app.finish()
+
+
+def pressed(code):
+    from nigimi.system import winapi
+
+    return bool(winapi.user32.GetAsyncKeyState(code) & 0x8000)
+
+
+def test_whole_program(desk, mic, tmp_path, report):
+    from nigimi.system import hotkeys, tools
+
+    program, page, sounds = desk.app, desk.app.mic, desk.app.sounds
+    folder = tmp_path / "Мои звуки"
+    folder.mkdir()
+    for n, (name, note) in enumerate((("Барабан", 500), ("Гудок", 620), ("Звонок", 740))):
+        save_wave(folder / f"{name}.wav", tone(note, 4, 0.3))
+        os.utime(folder / f"{name}.wav", (1_700_000_000 - n * 1000,) * 2)
+
+    # первое открытие: звуки ищутся сами, а микрофон ждёт одну кнопку
+    program.app.open("sounds", "list")
+    desk.wait(lambda: page.state == "new" and page.mic == mic[1])
+    desk.wait(lambda: not sounds.scanning, 240)
+    sounds._shelf.add_folder(str(folder))
+    sounds.scan(True)
+    report(f"поиск по всему компьютеру: {desk.wait(lambda: not sounds.scanning, 240):.0f} с, звуков {sounds.known}")
+    mine = {library.title(one.path): one.key for one in sounds._shelf.all() if one.path.startswith(str(folder))}
+    assert sorted(mine) == ["Барабан", "Гудок", "Звонок"]
+    desk.shot(program.window, "sounds-new")
+    page.setup()
+    took = desk.wait(lambda: page.state == "on" and page.linked and not page.busy, 90)
+    report(f"кнопка «Настроить»: {took:.1f} с")
+    wire = cable.find()
+    assert devices.mains(RECORD) == [wire.exit] * 3 and devices.mains(PLAY) == [mic[0]] * 3
+    mouth = Mouth(mic[0])
+    desk.wait(lambda: page.level > 0.1)
+    mouth.close()
+    sounds.star(mine["Гудок"])
+    sounds.setKey(mine["Барабан"], "F9")
+    desk.shot(program.window, "sounds-list")
+    program.app.open("sounds", "setup")
+    desk.shot(program.window, "sounds-setup")
+
+    # дальше как в игре: окна Нигими не видно, всё делают клавиши
+    program.hide()
+    program.config["sound_talk"] = "F8"
+    sounds.setMe(0.0)
+    desk.wait(lambda: program.app._key_errors == {})
+    tools.press(0x78)
+    desk.wait(lambda: sounds.current == mine["Барабан"] and sounds.at > 0.2)
+    assert pressed(0x77), "рация не зажата"
+    assert strength(hear(wire.exit, 0.4, skip=0.1), 500) > 0.05
+    tools.press(0x11, 0x12, 0x58)  # Ctrl+Alt+X
+    desk.wait(lambda: not sounds.current)
+    desk.wait(lambda: not pressed(0x77), 2)
+    tools.press(0x11, 0x12, 0x53)  # Ctrl+Alt+S
+    desk.wait(lambda: sounds.menuOpen and program.menu.isVisible())
+    assert [row["name"] for row in sounds.menuRows] == ["Гудок"]
+    desk.shot(program.menu, "sounds-menu")
+    tools.press(0x31)
+    desk.wait(lambda: sounds.current == mine["Гудок"] and not sounds.menuOpen and not program.menu.isVisible())
+    assert strength(hear(wire.exit, 0.4, skip=0.3), 620) > 0.05
+    desk.wait(lambda: not sounds.current, 8)
+    other = hotkeys.Hotkeys(lambda _name: None)
+    assert other.set({"one": "1"}, {"one": hotkeys.ANY}) == {}, "цифры остались заняты"
+    other.close()
+
+    # выключили, включили, вышли
+    page.setOn(False)
+    desk.wait(lambda: page.state == "off" and not page.busy)
+    assert devices.mains(RECORD) == [mic[1]] * 3 and not devices.listening(mic[1])[0]
+    page.setOn(True)
+    report(f"включить снова: {desk.wait(lambda: page.state == 'on' and page.linked and not page.busy):.1f} с")
+    program.close()
+    assert devices.mains(RECORD) == [mic[1]] * 3
+    assert program.config["sound_on"] and cable.find() == wire
+
+
+def test_next_start_connects_by_itself(mic, tmp_path, report):
+    """Настройки остались от прошлого запуска: саундпад включается сам, а «убрать» убирает всё."""
+    from nigimi.core.config import Config
+
+    config = Config()
+    config["sound_ready"], config["sound_on"], config["sound_mic"] = True, True, mic[1]
+    assert cable.find()
+    desk = Desk("")
+    try:
+        page = desk.app.mic
+        report(f"подключился при запуске за {desk.wait(lambda: page.state == 'on' and page.linked and not page.busy):.1f} с")
+        assert devices.mains(RECORD) == [cable.find().exit] * 3
+        page.remove()
+        desk.wait(lambda: page.state == "new" and not page.busy, 30)
+        assert cable.find() is None and devices.mains(RECORD) == [mic[1]] * 3
+    finally:
+        desk.app.finish()

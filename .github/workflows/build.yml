@@ -23,7 +23,9 @@ jobs:
           - part: сеть
             files: tests/windows/test_net.py
           - part: система
-            files: tests --ignore=tests/windows/test_net.py
+            files: tests --ignore=tests/windows/test_net.py --ignore=tests/windows/test_sound.py
+          - part: звук
+            files: tests/windows/test_sound.py
     env:
       PYTHONUTF8: "1"
     steps:
@@ -38,6 +40,34 @@ jobs:
       - name: Экран как у людей
         # у сервера он 1024×768, полоска и окно на нём сжимаются
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Звук как у людей
+        if: matrix.part == 'звук'
+        # у сервера звук выключен и микрофона нет. Вместо микрофона второй виртуальный кабель:
+        # его старый драйвер спрашивает разрешения, поэтому издателя заранее называем надёжным
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          Set-Service Audiosrv -StartupType Automatic
+          Start-Service Audiosrv
+          foreach ($root in 'HKLM:', 'HKCU:') {
+            $key = "$root\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+            foreach ($one in $key, "$key\NonPackaged") {
+              if (-not (Test-Path $one)) { New-Item $one -Force | Out-Null }
+              Set-ItemProperty $one Value Allow } }
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup_v1007.zip -OutFile hifi.zip
+          if ((Get-FileHash hifi.zip).Hash -ne '3ECF204BFD8579D36BB918F9856EB1EADDD49C75146F5E8A8F59DCB8375AE89A') { throw 'архив не тот' }
+          Expand-Archive hifi.zip hifi
+          Expand-Archive bin\VBCABLE_Driver_Pack46.zip vb
+          Get-ChildItem hifi, vb -Recurse -Include *.sys, *.cat, *.exe | ForEach-Object { (Get-AuthenticodeSignature $_.FullName).SignerCertificate } |
+            Where-Object { $_.Subject -like '*Burel*' -or $_.Subject -like '*VB-Audio*' } | Sort-Object Thumbprint -Unique | ForEach-Object {
+              $_.Subject
+              [IO.File]::WriteAllBytes("$PWD\one.cer", $_.Export('Cert'))
+              Import-Certificate "$PWD\one.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null }
+          $setup = Get-ChildItem hifi -Recurse -Filter *.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName '-i -h' -PassThru
+          if (-not $p.WaitForExit(90000)) { throw 'поддельный микрофон не встал' }
+          Remove-Item vb, hifi -Recurse -Force
+          "NIGIMI_SOUND=1" >> $env:GITHUB_ENV
       - name: Тесты
         run: python -m pytest -q --durations=8 -s ${{ matrix.files }}
 

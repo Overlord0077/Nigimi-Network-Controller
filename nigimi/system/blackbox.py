@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import statistics
@@ -12,7 +13,7 @@ import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 
 from ..core import log, paths
 
@@ -47,6 +48,7 @@ class Sample:
     up: float = 0.0
     ping: float = 0.0
     router: float = 0.0
+    loss: float = 0.0  # потери на линии за последние секунды, проценты
     playing: bool = True  # окно игры впереди
 
 
@@ -113,7 +115,7 @@ def judge(samples: list[Sample]) -> list[Reason]:
         add("router", 78, share=round(lost_home), ping=round(_mean(answered)))
     else:
         pings = [s.ping for s in samples if s.ping >= 0]
-        lost = 100 * (len(samples) - len(pings)) / len(samples)
+        lost = samples[-1].loss
         if len(samples) >= 5 and lost >= 12:
             add("loss", 74, share=round(lost))
         elif len(pings) >= 5 and max(pings) - statistics.median(pings) >= 80:
@@ -122,6 +124,19 @@ def judge(samples: list[Sample]) -> list[Reason]:
     if down >= 1.5 * MB or up >= 0.5 * MB:
         add("traffic", 60, down=down, up=up)
     return sorted(found, key=lambda reason: -reason.weight)
+
+
+def seen(samples: list[Sample]) -> dict[str, int]:
+    """Насколько всё было занято в эти секунды: для отчёта, где причину ищет уже человек.
+
+    Считает так же, как judge, иначе цифры спорили бы с причиной. Чего не измерить, того и нет."""
+    found = {}
+    for key, count in (("cpu", _mean), ("core", _mean), ("gpu", _mean), ("vram", max), ("ram", max), ("disk", max),
+                       ("temp", max), ("ping", _mean), ("loss", lambda values: values[-1])):
+        values = [value for s in samples if (value := getattr(s, key)) >= 0]
+        if values and (key not in ("temp", "ping", "vram") or any(values)):
+            found[key] = round(count(values))
+    return found
 
 
 @dataclass
@@ -134,19 +149,35 @@ class Event:
     fps: float
     reasons: list[Reason]
     blame: dict = field(default_factory=dict)  # кто качал и кто занял память, если успели узнать
+    seen: dict = field(default_factory=dict)
 
 
 @dataclass
 class Session:
     """Одна игра от запуска до выхода."""
 
+    KEEP = 40  # подвисаний за игру, самые свежие
+
     name: str
     started: float
+    exe: str = ""
     seconds: int = 0
     fps: float = 0.0
     low: float = 0.0
     freezes: int = 0
     reason: str = ""
+    events: list[Event] = field(default_factory=list)  # свежие впереди
+
+    def note(self, event: Event) -> None:
+        self.events.insert(0, event)
+        del self.events[self.KEEP:]
+
+    @classmethod
+    def load(cls, row: dict) -> Session:
+        """Из файла. У старых версий подробностей нет, у новых могут быть незнакомые поля."""
+        known = {f.name for f in fields(cls)}
+        events = [Event(**{**e, "reasons": [Reason(**r) for r in e["reasons"]]}) for e in row.get("events", ())]
+        return cls(**{key: value for key, value in row.items() if key in known} | {"events": events})
 
 
 class Box:
@@ -158,28 +189,26 @@ class Box:
         self._clock = clock
         self._lock = threading.RLock()
         self._samples: deque[Sample] = deque(maxlen=self.KEEP)
-        self.events: deque[Event] = deque(maxlen=40)
         self.session: Session | None = None
         self._sums = [0, 0.0, 0, 0.0]
         self._why: Counter[str] = Counter()
         self._calm = 0
 
-    def begin(self, name: str) -> None:
+    def begin(self, name: str, exe: str = "") -> None:
         with self._lock:
-            self.session = Session(name, self._clock())
+            self.session = Session(name, self._clock(), exe)
             self._samples.clear()
-            self.events.clear()
             self._sums = [0, 0.0, 0, 0.0]
             self._why.clear()
             self._calm = 0
 
     def end(self) -> Session | None:
-        """Итог игры. None, если играли слишком мало или кадры не считались."""
+        """Итог игры. None, если играли слишком мало или кадры не считались, а записать было нечего."""
         with self._lock:
             done, self.session = self.session, None
-            if done is None or done.seconds < 180 or not self._sums[0]:
-                return None
-            return done
+            if done and (done.events or (done.seconds >= 180 and self._sums[0])):
+                return done
+            return None
 
     def add(self, sample: Sample) -> Event | None:
         """Запоминает секунду. Возвращает событие, если в эту секунду игра подвисла."""
@@ -206,22 +235,29 @@ class Box:
                 return None
             self._calm = REST
             recent = [s for s in self._samples if s.playing][-5:]
-            event = Event(sample.at, False, sample.worst, sample.fps, judge(recent))
-            self.events.appendleft(event)
+            event = Event(sample.at, False, sample.worst, sample.fps, judge(recent), seen=seen(recent))
+            self.session.note(event)
             self.session.freezes += 1
             self._why[event.reasons[0].key if event.reasons else "game"] += 1
             self.session.reason = self._why.most_common(1)[0][0]
             return event
 
-    def ask(self, seconds: int = 15) -> Event:
+    def ask(self, seconds: int = 15) -> Event | None:
         """Человек спросил сам: разбираем последние секунды."""
         with self._lock:
+            if self.session is None:
+                return None
             recent = list(self._samples)[-seconds:]
             frames = [s.fps for s in recent if s.fps > 0]
             event = Event(self._clock(), True, max((s.worst for s in recent), default=0.0),
-                          _mean(frames) if frames else -1.0, judge(recent))
-            self.events.appendleft(event)
+                          _mean(frames) if frames else -1.0, judge(recent), seen=seen(recent))
+            self.session.note(event)
             return event
+
+    def copy(self) -> Session | None:
+        """Снимок идущей игры, чтобы записать её на диск в стороне от замеров."""
+        with self._lock:
+            return copy.deepcopy(self.session)
 
     def latest(self) -> Sample | None:
         with self._lock:
@@ -229,33 +265,46 @@ class Box:
 
 
 class History:
-    """Итоги последних игр: видно, стало ли лучше после новых настроек."""
+    """Прошлые игры: видно, стало ли лучше после новых настроек и что мешало в каждой."""
 
     KEEP = 60
+    DETAILS = 20  # у стольких последних игр храним и сами подвисания
 
     def __init__(self) -> None:
         self._path = paths.user_dir() / "sessions.json"
-        self.rows: list[dict] = []
+        self._lock = threading.Lock()
+        self.rows: list[Session] = []
         try:
-            stored = json.loads(self._path.read_text(encoding="utf-8"))
-            self.rows = [row for row in stored if isinstance(row, dict) and {"name", "started", "fps"} <= row.keys()]
+            for row in json.loads(self._path.read_text(encoding="utf-8")):
+                try:
+                    self.rows.append(Session.load(row))
+                except (AttributeError, KeyError, TypeError):
+                    LOG.warning("Одна из прошлых игр не прочиталась")
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError):
             LOG.warning("Итоги прошлых игр не прочитались, начинаю заново")
 
     def add(self, session: Session) -> None:
-        self.rows = [vars(session).copy(), *self.rows][: self.KEEP]
-        self._save()
+        """Ту же игру записывают несколько раз, пока она идёт: вдруг выключат свет."""
+        with self._lock:
+            old = [row for row in self.rows if row.started != session.started]
+            if any(row.started == session.started and row.seconds > session.seconds for row in self.rows):
+                return  # запоздалый снимок, итог уже записан
+            self.rows = [session, *old][: self.KEEP]
+            for row in self.rows[self.DETAILS:]:
+                row.events = []
+            self._save()
 
     def clear(self) -> None:
-        self.rows = []
-        self._save()
+        with self._lock:
+            self.rows = []
+            self._save()
 
     def _save(self) -> None:
         temp = self._path.with_suffix(".tmp")
         try:
-            temp.write_text(json.dumps(self.rows, ensure_ascii=False, indent=1), encoding="utf-8")
+            temp.write_text(json.dumps([asdict(row) for row in self.rows], ensure_ascii=False), encoding="utf-8")
             os.replace(temp, self._path)
         except OSError:
             LOG.exception("Итоги игр не сохранились")

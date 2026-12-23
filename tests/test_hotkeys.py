@@ -2,7 +2,7 @@
 
 import pytest
 
-from nigimi.system.hotkeys import from_event, parse
+from nigimi.system.hotkeys import ANY, HANDY, from_event, parse
 
 CTRL, ALT, SHIFT, WIN, PAD = 0x04000000, 0x08000000, 0x02000000, 0x10000000, 0x20000000
 
@@ -27,6 +27,14 @@ def test_event_becomes_text(key, scan, held, text):
 ])
 def test_unfit_event_is_ignored(key, scan, held):
     assert from_event(key, scan, held) == ""
+
+
+def test_sounds_may_have_a_single_key():
+    """Звуку хватит и одной клавиши, если она не нужна для письма. В открытом меню годится любая."""
+    assert from_event(0x35, 0x4C, PAD, HANDY) == "Num5" and from_event(0x35, 0x4C, PAD) == ""
+    assert from_event(0x01000010, 0x147, 0, HANDY) == "Home"
+    assert from_event(0x4E, 0x31, 0, HANDY) == from_event(0x31, 0x02, 0, HANDY) == ""
+    assert parse("1", ANY) == (0, 0x31) and parse("Esc", ANY) == (0, 0x1B)
 
 
 @pytest.mark.parametrize("text", ["", "N", "Ctrl+", "Ctrl+Ы", "Hyper+N"])

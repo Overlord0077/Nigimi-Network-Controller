@@ -5,6 +5,9 @@ import "../components"
 Item {
     id: page
     readonly property int gap: Theme.gap
+    readonly property var shown: Lag.shown
+    readonly property bool known: shown.key !== undefined
+    readonly property bool now: known && shown.now
     function when(ms, form) { return Qt.formatDateTime(new Date(ms), form) }
     function span(seconds) {
         var m = Math.round(seconds / 60)
@@ -40,7 +43,18 @@ Item {
         anchors { left: parent.left; top: ask.bottom; topMargin: page.gap; bottom: parent.bottom }
         width: Math.round((page.width - page.gap) * 0.60)
         padding: 18
-        Label { id: foundHead; text: Tr.s.lag_events; strong: true; font.pixelSize: 15 }
+        Item {
+            id: foundHead
+            width: parent.width
+            height: 20
+            Label { anchors { left: parent.left; right: tools.left; rightMargin: 12; verticalCenter: parent.verticalCenter } text: page.known && !page.now ? page.shown.name + ", " + page.when(page.shown.at, "dd.MM HH:mm") : Tr.s.lag_events; strong: true; font.pixelSize: 15 }
+            Row {
+                id: tools
+                anchors { right: parent.right; rightMargin: -8; verticalCenter: parent.verticalCenter }
+                NeonButton { visible: Lag.playing && page.known && !page.now; kind: "quiet"; compact: true; icon: "arrow-left"; text: Tr.s.lag_back; onClicked: Lag.pick("") }
+                NeonButton { visible: page.known; kind: "quiet"; compact: true; icon: "copy"; text: Tr.s.lag_copy; onClicked: App.copy(Lag.report()) }
+            }
+        }
         ListView {
             id: events
             anchors { left: parent.left; right: parent.right; rightMargin: -8; top: foundHead.bottom; topMargin: 10; bottom: parent.bottom; bottomMargin: -6 }
@@ -77,12 +91,17 @@ Item {
                     Label { width: parent.width; text: row.text; color: Theme.dim; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.15 }
                     Label { width: parent.width; visible: row.blame !== ""; text: row.blame; color: Theme.warn; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.15 }
                     Label { width: parent.width; visible: row.more !== ""; text: Tr.s.lag_also + " " + row.more.split("\n").join("; "); color: Theme.faint; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.15 }
-                    Label { visible: !row.asked && row.worst > 0; text: Tr.f("lag_froze", { ms: Math.round(row.worst) }); color: Theme.faint; font.pixelSize: 12 }
+                    Label { width: parent.width; visible: !row.asked && row.worst > 0; text: Tr.f("lag_froze", { ms: Math.round(row.worst) }); color: Theme.faint; font.pixelSize: 12 }
                 }
                 Rectangle { visible: row.index < events.count - 1; anchors { left: body.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.alpha(Theme.line, 0.7) }
             }
         }
-        Empty { visible: events.count === 0; anchors { centerIn: parent; verticalCenterOffset: 10 } icon: Lag.playing ? "circle-check" : "gamepad-2"; text: Lag.playing ? Tr.s.lag_events_none : Tr.s.lag_events_wait }
+        Empty {
+            visible: events.count === 0
+            anchors { centerIn: parent; verticalCenterOffset: 10 }
+            icon: !page.known ? "gamepad-2" : (page.shown.freezes > 0 ? "history" : "circle-check")
+            text: !page.known ? Tr.s.lag_events_wait : (page.now ? Tr.s.lag_events_none : (page.shown.freezes > 0 ? Tr.s.lag_events_lost : Tr.s.lag_smooth))
+        }
     }
 
     Card {
@@ -103,8 +122,10 @@ Item {
             spacing: 4
             model: Lag.sessions
             boundsBehavior: Flickable.StopAtBounds
-            delegate: Item {
+            delegate: Rectangle {
                 id: game
+                required property string key
+                required property bool open
                 required property string name
                 required property real at
                 required property int seconds
@@ -114,9 +135,20 @@ Item {
                 required property string why
                 width: ListView.view.width - 8
                 height: words.implicitHeight + 18
+                radius: 10
+                color: Theme.alpha(Theme.accent, open ? 0.12 : (spot.containsMouse ? 0.06 : 0))
+                border.width: open || activeFocus ? 1 : 0
+                border.color: Theme.alpha(Theme.accent, 0.45)
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: name
+                Accessible.onPressAction: Lag.pick(key)
+                Keys.onReturnPressed: Lag.pick(key)
+                Keys.onSpacePressed: Lag.pick(key)
+                MouseArea { id: spot; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Lag.pick(game.key) }
                 Column {
                     id: words
-                    anchors { left: parent.left; right: rate.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                    anchors { left: parent.left; leftMargin: 10; right: rate.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                     spacing: 2
                     Label { width: parent.width; text: game.name; font.weight: Font.DemiBold }
                     Label { width: parent.width; text: page.when(game.at, "dd.MM HH:mm") + ", " + page.span(game.seconds); color: Theme.dim; font.pixelSize: 12 }
@@ -124,7 +156,7 @@ Item {
                 }
                 Column {
                     id: rate
-                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
                     Heading { anchors.right: parent.right; text: game.fps > 0 ? Math.round(game.fps) + " FPS" : "–"; font.pixelSize: 16 }
                     Label { anchors.right: parent.right; text: "1%: " + (game.low > 0 ? Math.round(game.low) : "–"); color: Theme.dim; font.pixelSize: 12 }
                 }

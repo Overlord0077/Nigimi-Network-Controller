@@ -17,6 +17,7 @@ Window {
     readonly property var pages: [
         { key: "dashboard", icon: "layout-dashboard" },
         { key: "game", icon: "swords" },
+        { key: "sounds", icon: "music" },
         { key: "profiles", icon: "gamepad-2" },
         { key: "check", icon: "stethoscope" },
         { key: "network", icon: "network" },
@@ -27,7 +28,7 @@ Window {
         { key: "settings", icon: "settings" }
     ]
     readonly property var sources: ({
-        "dashboard": "pages/Dashboard.qml", "game": "pages/GamePage.qml", "profiles": "pages/ProfilesPage.qml",
+        "dashboard": "pages/Dashboard.qml", "game": "pages/GamePage.qml", "sounds": "pages/SoundsPage.qml", "profiles": "pages/ProfilesPage.qml",
         "check": "pages/CheckPage.qml", "network": "pages/NetPage.qml", "tweaks": "pages/TweaksPage.qml",
         "files": "pages/FilesPage.qml", "tools": "pages/ToolsPage.qml",
         "rollback": "pages/RollbackPage.qml", "settings": "pages/SettingsPage.qml"
@@ -108,10 +109,10 @@ Window {
             Chip {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: App.updateVersion !== ""
-                text: Tr.f("update_chip", { v: App.updateVersion })
+                text: App.updateText
                 icon: "download"
                 tone: Theme.warn
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: App.openUpdate() }
+                MouseArea { anchors.fill: parent; enabled: !App.updating; cursorShape: Qt.PointingHandCursor; onClicked: App.getUpdate() }
             }
             Item { width: 8; height: 1 }
             Repeater {
@@ -138,8 +139,8 @@ Window {
 
         Column {
             id: menu
-            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 10; leftMargin: 14; rightMargin: 12 }
-            spacing: 4
+            anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 6; leftMargin: 14; rightMargin: 12 }
+            spacing: 2
             Repeater {
                 model: win.pages
                 NavItem {
@@ -173,7 +174,8 @@ Window {
         transform: Translate { id: shift }
     }
 
-    Toasts { anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24; bottomMargin: 24 } z: 20 }
+    // в саундпаде внизу проигрыватель: сообщения поднимаем над ним, чтобы не закрывали громкость
+    Toasts { anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24; bottomMargin: App.page === "sounds" && App.soundsTab === "list" ? 118 : 24 } z: 20 }
     ConfirmDialog { id: dialog; anchors.fill: parent; z: 30 }
     Welcome { anchors.fill: parent; z: 28 }
     function confirm(options) { dialog.ask(options) }

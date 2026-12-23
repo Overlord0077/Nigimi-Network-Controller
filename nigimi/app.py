@@ -19,6 +19,8 @@ APP_ID = "Overlord0077.Nigimi"
 SMALLEST = 1120, 660  # меньше окно не бывает, так же в Main.qml
 HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free", "strip": "hotkey_strip",
            "lag": "hotkey_lag"}
+SOUND_KEYS = {"sound_menu": "hotkey_sound_menu", "sound_stop": "hotkey_sound_stop", "sound_up": "hotkey_sound_up",
+              "sound_down": "hotkey_sound_down"}  # эти работают, только пока включён саундпад
 # эти настройки меняют мини-панель поверх экрана
 LOOKS = {"mini_visible", "mini_when", "mini_look", "strip_auto", "strip_spot", "strip_spots", "strip_items", "strip_fps",
          "strip_scale", "strip_back"}
@@ -64,8 +66,8 @@ class Program:
         from .core.config import Config
         from .core.journal import Journal
         from .ui import mark
-        from .ui.bridge import (app, base, check, files, game, lag, link, net, overlay, profiles, settings, startup, stats,
-                                system)
+        from .ui.bridge import (app, base, check, files, game, lag, link, mic, net, overlay, profiles, settings, sounds,
+                                startup, stats, system)
         from .ui.tray import Tray
 
         QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
@@ -106,15 +108,18 @@ class Program:
         self.check = check.Check(self.jobs, self.app, self.stats, self.game, self.profiles, self.tweaks)
         self.files = files.Files(self.jobs, self.game)
         self.startup = startup.Startup(self.jobs, self.journal)
+        self.mic = mic.Mic(self.config, self.jobs, self.journal)
+        self.sounds = sounds.Sounds(self.config, self.jobs, self.mic, self.game)
         self.names = {"Settings": self.settings, "Lang": self.lang, "App": self.app, "Stats": self.stats,
                       "Net": self.net, "Game": self.game, "Tweaks": self.tweaks, "Cleanup": self.cleanup,
                       "Tools": self.tools, "Dns": self.dns, "Journal": self.rollback, "Lag": self.lag,
                       "Link": self.link, "Overlay": self.overlay, "Profiles": self.profiles, "Check": self.check,
-                      "Files": self.files, "Startup": self.startup}
+                      "Files": self.files, "Startup": self.startup, "Mic": self.mic, "Sounds": self.sounds}
         self.engine = None
         self.window = None
         self.mini = None
         self.hud = None
+        self.menu = None
         self.hotkeys = None
         self.bells = None
         self._closing = False
@@ -123,7 +128,7 @@ class Program:
 
     def _connect(self) -> None:
         for source in (self.net, self.game, self.tweaks, self.cleanup, self.tools, self.dns, self.rollback, self.lag,
-                       self.link, self.profiles, self.check, self.files, self.startup):
+                       self.link, self.profiles, self.check, self.files, self.startup, self.mic, self.sounds):
             source.toast.connect(self.app.toast)
         self.app.toast.connect(self._to_tray)
         self.app.hideWanted.connect(self.hide)
@@ -132,6 +137,9 @@ class Program:
         self.app.miniWanted.connect(self._toggle_mini)
         self.overlay.changed.connect(self._look)
         self.lag.say.connect(self._hud)
+        self.sounds.say.connect(self._hud)
+        self.sounds.keysChanged.connect(self._set_keys)
+        self.sounds.menuChanged.connect(self._show_menu)
         self.app.keysPaused.connect(self._pause_keys)
         self.settings.updated.connect(self._setting)
         self.rollback.reverted.connect(self.tweaks.refresh)
@@ -139,6 +147,7 @@ class Program:
         self.rollback.reverted.connect(self.tools.refreshPlans)
         self.rollback.reverted.connect(self.profiles.refresh)
         self.rollback.reverted.connect(self.startup.refresh)
+        self.rollback.reverted.connect(self.mic.reverted)
         self.qt.commitDataRequest.connect(lambda _manager: self.close())
         self.qt.aboutToQuit.connect(self.close)
 
@@ -146,21 +155,27 @@ class Program:
 
     def run(self) -> int:
         self.start()
-        hidden = "--tray" in self.args or self.config["start_hidden"]
+        fresh = "--updated" in self.args  # новую версию человек только что поставил кнопкой, её надо показать
+        hidden = "--tray" in self.args or (self.config["start_hidden"] and not fresh)
         if self.fresh or not hidden:
             self.show()
         elif "--tray" not in self.args:
             self.tray.say(tr("tray_hello"), tr("tray_hello_text"))
+        if fresh:
+            self.app.greet()
         code = self.qt.exec()
         self.finish()
         return code
 
     def start(self) -> None:
+        from PySide6.QtCore import QTimer
+
         self.tray.show(not self.config["stealth"])
         self.stats.start()
         self.net.start()
         self.jobs.run(self.game.mode.recover, self._recovered)
         self.game.start()
+        self.mic.start()
         if winapi.WINDOWS:
             from .system import autostart, hotkeys, single
 
@@ -170,6 +185,7 @@ class Program:
             self._set_keys()
             self.jobs.run(autostart.enabled, lambda on: self.settings.change("autostart", on))
         self.app.auto_update(self.config["check_updates"])
+        QTimer.singleShot(60_000, self.app.tidy)
         self.overlay.start()
 
     def _recovered(self, happened: bool) -> None:
@@ -294,6 +310,18 @@ class Program:
         if not (self.overlay.playing and self.overlay.place(int(self.hud.winId()), "t", 60)):
             self.hud.setPosition(area.x() + (area.width() - self.hud.width()) // 2, area.y() + 48)
 
+    def _show_menu(self) -> None:
+        """Меню звуков поверх игры. Мышь и клавиатура остаются у игры, выбирают его цифрами."""
+        shown = self.sounds.menuOpen
+        if shown and self.menu is None:
+            self.menu = self._load("SoundMenu.qml")
+        if self.menu is None:
+            return
+        self.menu.setVisible(shown)
+        if shown and not (self.overlay.playing and self.overlay.place(int(self.menu.winId()), "t", 60)):
+            area = self.qt.primaryScreen().availableGeometry()
+            self.menu.setPosition(area.x() + (area.width() - self.menu.width()) // 2, area.y() + 48)
+
     def _to_tray(self, kind: str, text: str) -> None:
         """Плохие новости видны, даже если окно спрятано."""
         if kind == "bad" and (self.window is None or not self.window.isVisible()):
@@ -308,12 +336,12 @@ class Program:
             self.tray.refresh()
             self.dns.relabel()
             self.rollback.relabel()
-            for part in (self.lag, self.link, self.profiles, self.check, self.files):
+            for part in (self.lag, self.link, self.profiles, self.check, self.files, self.mic):
                 part.relabel()
             self._set_keys()
         elif key == "stealth":
             self.tray.show(not self.config["stealth"])
-        elif key in HOTKEYS.values():
+        elif key in HOTKEYS.values() or key in SOUND_KEYS.values():
             self._set_keys()
         elif key == "check_updates":
             self.app.auto_update(self.config["check_updates"])
@@ -325,8 +353,11 @@ class Program:
     def _set_keys(self) -> None:
         if self.hotkeys is None:
             return
-        errors = self.hotkeys.set({name: self.config[key] for name, key in HOTKEYS.items()})
-        self.app.set_key_errors({name: tr(f"key_{code}") for name, code in errors.items()})
+        sounds, alone = self.sounds.keys({name: self.config[key] for name, key in SOUND_KEYS.items()})
+        errors = self.hotkeys.set({name: self.config[key] for name, key in HOTKEYS.items()} | sounds, alone)
+        errors = {name: tr(f"key_{code}") for name, code in errors.items()}
+        self.app.set_key_errors(errors)
+        self.sounds.show_errors(errors)
 
     def _pause_keys(self, on: bool) -> None:
         """Пока человек выбирает новое сочетание, старые не должны срабатывать."""
@@ -349,6 +380,8 @@ class Program:
             self._move_mini()
         elif name == "lag":
             self.lag.ask()
+        else:
+            self.sounds.pressed(name)
 
     def _move_mini(self) -> None:
         """В игре мышь проходит сквозь панель, поэтому там её переставляют клавишей."""
@@ -362,7 +395,7 @@ class Program:
     def quit(self) -> None:
         if self._closing:
             return
-        for window in (self.window, self.mini, self.hud):
+        for window in (self.window, self.mini, self.hud, self.menu):
             if window is not None:
                 window.hide()
         self.close()
@@ -375,7 +408,8 @@ class Program:
         self._closing = True
         self.tray.show(False)
         for job in (self.hotkeys and self.hotkeys.close, self.overlay.close, self.lag.close, self.link.close,
-                    self.check.stop, self.files.close, self.game.close, self.net.close, self.stats.close,
+                    self.check.stop, self.files.close, self.sounds.close, self.mic.close, self.game.close,
+                    self.net.close, self.stats.close,
                     self.jobs.close, self.bells and self.bells.close):
             if job:
                 try:
@@ -389,7 +423,7 @@ class Program:
         if self.engine is not None:
             import shiboken6
 
-            self.window = self.mini = self.hud = None
+            self.window = self.mini = self.hud = self.menu = None
             shiboken6.delete(self.engine)
             self.engine = None
 
