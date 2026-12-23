@@ -6,7 +6,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 <p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.2 (test), GPL-3.0 licence, 5 languages, no ads"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.1/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.2, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.2/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.2, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="../README.md">Русский</a></sub>
 </p>
 
@@ -42,7 +42,7 @@ Game FPS and monitor FPS side by side, 1% lows, ping, GPU, CPU and memory. It is
 
 ### Soundboard
 
-Press a key and everyone in voice chat hears the sound. One button sets it up: Nigimi installs a virtual microphone, and Discord and games set to the default microphone pick it up by themselves. It also finds the sounds on your PC, up to 30 minutes and 200 MB each. `Ctrl+Alt+S` opens a menu over the game. Many RP servers ban soundboards, so read the rules first.
+Press a key and everyone in voice chat hears the sound. One button sets it up: Nigimi installs a virtual microphone, and Discord and games set to the default microphone pick it up by themselves. Nigimi removes breathing, keyboard noise and hum from your voice and leaves the music alone. It also finds the sounds on your PC, up to 30 minutes and 200 MB each. `Ctrl+Alt+S` opens a menu over the game. Many RP servers ban soundboards, so read the rules first.
 
 </td>
 <td width="58%"><img src="en/sounds.webp" alt="Soundboard"></td>
@@ -107,7 +107,7 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.1/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.2/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow. It finds new versions by itself and installs them when you press Update.
 
@@ -141,7 +141,8 @@ Speed limits need the [WinDivert](https://github.com/basil00/WinDivert) driver. 
 | Speed limits | WinDivert and our own packet queue in a separate process |
 | Speed per program | Windows kernel events (ETW), no driver |
 | Frames in the game | [PresentMon](https://github.com/GameTechDev/PresentMon) |
-| Soundboard | The [VB-CABLE](https://www.vb-cable.com) virtual microphone by VB-Audio, donationware. It is installed only when you press Set up, and Windows itself carries your voice into it |
+| Soundboard | The [VB-CABLE](https://www.vb-cable.com) virtual microphone by VB-Audio, donationware. It is installed only when you press Set up |
+| Clean voice | A small C program of our own and [RNNoise](https://github.com/xiph/rnnoise). Everything runs on your PC, your voice is not recorded or sent anywhere |
 | Updates | The installer from GitHub, checked by SHA-256 |
 | Interface | Python 3.13, Qt Quick and custom shaders |
 
