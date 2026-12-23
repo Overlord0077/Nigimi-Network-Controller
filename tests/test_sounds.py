@@ -28,6 +28,10 @@ class Mic(QObject):
     changed = Signal()
     switched = Signal(bool)
     on, entry, ears = True, "кабель", ""
+    quiet = False
+
+    def hush(self, playing):
+        self.quiet = playing
 
     def look(self, _on):
         pass
@@ -212,3 +216,18 @@ def test_switching_off_silences(desk):
     desk.openMenu()
     desk._mic.switched.emit(False)
     assert desk._player.did[-1] == ("stop",) and not desk.menuOpen
+
+
+def test_voice_gets_quieter_only_while_others_hear_a_sound(desk):
+    key, mic = desk.put("песня.mp3", 200.0), desk._mic
+    desk.play(key)
+    assert mic.quiet
+    desk.toggle()
+    assert not mic.quiet
+    desk.toggle()
+    desk.setThem(0)  # звук слышит только сам человек
+    assert not mic.quiet
+    desk.setThem(1)
+    assert mic.quiet
+    desk._told({"path": desk._shelf.get(key).path, "playing": False, "error": None})
+    assert not mic.quiet

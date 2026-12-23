@@ -49,8 +49,8 @@ Card {
                 width: 164
                 height: 52
                 Icon { id: pic; anchors { left: parent.left; verticalCenter: words.verticalCenter } name: side.modelData.icon; size: 15; color: side.tone }
-                Label { id: words; anchors { left: pic.right; leftMargin: 7; right: share.left; rightMargin: 6; top: parent.top } text: side.muted ? Tr.s.snd_them_off : Tr.s["snd_" + side.modelData.key]; color: side.muted ? Theme.faint : Theme.dim; font.pixelSize: 12 }
-                Label { id: share; anchors { right: parent.right; baseline: words.baseline } text: Fmt.percent(side.level * 100); font.pixelSize: 12; strong: true; color: side.tone }
+                Label { id: words; anchors { left: pic.right; leftMargin: 7; right: side.muted ? parent.right : share.left; rightMargin: side.muted ? 0 : 6; top: parent.top } text: side.muted ? Tr.s.snd_them_off : Tr.s["snd_" + side.modelData.key]; color: side.muted ? (root.busy ? Theme.warn : Theme.faint) : Theme.dim; font.pixelSize: 12 }
+                Label { id: share; visible: !side.muted; anchors { right: parent.right; baseline: words.baseline } text: Fmt.percent(side.level * 100); font.pixelSize: 12; strong: true; color: side.tone }
                 NeonSlider {
                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: -6; rightMargin: -6 }
                     from: 0

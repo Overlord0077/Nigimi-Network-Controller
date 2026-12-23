@@ -196,7 +196,9 @@ class Player:
             if ident is None:
                 continue
             if side not in self._outs:
-                self._outs[side] = Output(ident)
+                self._outs[side] = Output(ident, full=side == THEM)
+            else:
+                self._outs[side].stay_loud()
             voice = self._voices[side] = self._outs[side].voice(decoder.rate, min(2, decoder.channels))
             voice.volume(self._gain * loudness(self._volume[side]))
         self._fill()

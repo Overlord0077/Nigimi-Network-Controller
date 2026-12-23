@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import tempfile
 import time
 import traceback
@@ -81,6 +82,15 @@ def _trust() -> int:
     return known
 
 
+def _voice() -> str:
+    """Помощник голоса попал в сборку и запускается: без указаний он сразу закрывается с кодом 1."""
+    from .sound import voice
+
+    code = subprocess.run([str(paths.bin_dir() / voice.PROGRAM)], timeout=20, check=False).returncode
+    _need(code == 1, f"ответил кодом {code}")
+    return "запускается"
+
+
 def run(folder: str) -> int:
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QSystemTrayIcon
@@ -93,6 +103,7 @@ def run(folder: str) -> int:
     report = Report(out)
     report.check("network", _network)
     report.check("trust", _trust)
+    report.check("voice", _voice)
 
     started = time.monotonic()
     program = app.Program(["--selftest"])

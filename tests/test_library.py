@@ -41,6 +41,11 @@ def test_toolkits_are_skipped(tmp_path):
     assert names(tmp_path, library.MUSIC, own=False) == ["музыка/bin/песня.mp3", "музыка/c.mp3"]
 
 
+def test_game_projects_are_skipped(tmp_path):
+    make(tmp_path, "игра/Assets/шаг.wav", "игра/ProjectSettings/x.txt", "игра/Library/клик.wav", "звуки/Assets/a.wav")
+    assert names(tmp_path, library.KINDS) == ["звуки/Assets/a.wav"]
+
+
 def test_size_limits(tmp_path, monkeypatch):
     monkeypatch.setattr(library, "BIGGEST", 100)
     make(tmp_path, "влез.mp3", size=100)

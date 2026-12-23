@@ -6,9 +6,11 @@ import ctypes
 from ctypes import c_uint16, c_uint32
 from ctypes import wintypes as w
 
-from . import com
+from ..core import log
+from . import com, devices
 from .com import POINTER, Method, Thing
 
+LOG = log.get("mixer")
 ENDPOINT = "\\\\?\\SWD#MMDEVAPI#{}#{{e6327cad-dcec-4949-ae8a-991e976a79d2}}"
 RATE = 48000
 GAME = 6  # для Windows это звук игры
@@ -69,14 +71,18 @@ class _Engine(Thing):
 
 
 class Output:
-    """Одно устройство вывода. Пустой номер: то, что выбрано в Windows, и дальше вслед за ним."""
+    """Одно устройство вывода. Пустой номер: то, что выбрано в Windows, и дальше вслед за ним.
 
-    def __init__(self, ident: str = "") -> None:
-        self.ident = ident
+    full: звук идёт в микрофон, и громкость в микшере Windows для него всегда полная.
+    """
+
+    def __init__(self, ident: str = "", full: bool = False) -> None:
+        self.ident, self._full = ident, full
         self._api = ctypes.WinDLL("xaudio2_9")
         found = POINTER()
         com.check(self._api.XAudio2Create(ctypes.byref(found), 0, 1), "XAudio2")
         self._engine = _Engine(found.value)
+        self.stay_loud()  # просить надо до первого звука
         self._master: _Voice | None = None
         try:
             # слишком громкий звук приглушает сама Windows, поэтому усиление не хрипит
@@ -85,6 +91,12 @@ class Output:
             self.close()
             raise
         self._master = _Voice(found.value)
+
+    def stay_loud(self) -> None:
+        try:
+            devices.stay_loud(self.ident or devices.main(devices.PLAY), self._full)
+        except OSError:
+            LOG.warning("Windows не дала отключить приглушение на время связи")
 
     def voice(self, rate: int, channels: int) -> "Voice":
         return Voice(self._engine, rate, channels)

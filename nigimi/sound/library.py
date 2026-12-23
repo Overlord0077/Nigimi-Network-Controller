@@ -29,6 +29,7 @@ OWN = {"music": "{4BD8D571-6D19-48D3-BE97-422220080E43}", "downloads": winapi.DO
 STRANGE = {"node_modules", "site-packages", "steamapps", "steamlibrary", "epic games", "riot games", "rockstar games",
            "xboxgames", "windowsapps", "appdata", "$recycle.bin", "__pycache__"}
 TOOLS = {"lib", "include", "share"}  # рядом с bin это набор инструментов: тысячи папок и ни одной песни
+PROJECT = {"assets", "projectsettings"}  # проект Unity: внутри сотни чужих щелчков и шагов
 HIDDEN = 0x2 | 0x4  # скрытое или системное
 DISK_TURN = 22  # ThreadIoPriority: очередь потока к диску. 0: после всех, 2: обычная
 
@@ -99,7 +100,7 @@ def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Cal
                         sounds.append(one)
         except OSError:
             continue
-        if depth and (program or ("bin" in names and names & TOOLS)):
+        if depth and (program or ("bin" in names and names & TOOLS) or PROJECT <= names):
             continue
         yield from sounds
         if depth < DEEPEST:

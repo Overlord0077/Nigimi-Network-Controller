@@ -37,6 +37,27 @@ Scroller {
                 }
             }
             Card {
+                visible: Mic.state !== "new"
+                width: parent.width
+                height: throat.implicitHeight + 24
+                padding: 12
+                Column {
+                    id: throat
+                    anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
+                    OptionRow { icon: "wind"; title: Tr.s.snd_clean; text: Tr.s.snd_clean_text
+                        NeonSwitch { checked: Mic.clean; label: Tr.s.snd_clean; onToggled: (v) => Mic.setClean(v) } }
+                    OptionRow { icon: "mic-vocal"; title: Tr.s.snd_hush; text: Tr.s.snd_hush_text
+                        NeonSwitch { checked: Mic.quieter; label: Tr.s.snd_hush; onToggled: (v) => Mic.setHush(v) } }
+                    OptionRow { icon: "mic"; title: Tr.s.snd_voice; text: Tr.s.snd_voice_text; divider: false
+                        Row {
+                            spacing: 8
+                            NeonSlider { width: 170; from: 0; to: 2; value: Mic.voice; tone: Mic.voice > 1 ? Theme.warn : Theme.accent; Accessible.name: Tr.s.snd_voice; onMoved: Mic.setVoice(value) }
+                            Label { width: 42; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight; text: Fmt.percent(Mic.voice * 100); font.pixelSize: 12; strong: true }
+                        }
+                    }
+                }
+            }
+            Card {
                 width: parent.width
                 height: ways.implicitHeight + 24
                 padding: 12

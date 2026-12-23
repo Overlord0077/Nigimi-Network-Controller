@@ -8,6 +8,7 @@ import array
 import ctypes
 import math
 import os
+import random
 import subprocess
 import sys
 import threading
@@ -26,6 +27,7 @@ from nigimi.sound.decode import BadSound, Decoder
 from nigimi.sound.devices import PLAY, RECORD
 from nigimi.sound.player import ME, THEM, Player, even_out
 from nigimi.sound.shelf import Shelf
+from nigimi.system import registry
 from nigimi.ui.bridge.system import undo_entry
 
 pytestmark = pytest.mark.skipif("NIGIMI_SOUND" not in os.environ, reason="нет поддельного микрофона")
@@ -87,11 +89,12 @@ def wire(mic, report):
 @pytest.fixture()
 def linked(wire, mic, tmp_path):
     journal = Journal()
-    wiring.connect(journal, mic[1], wire)
-    assert wiring.connected(mic[1], wire)
-    yield journal
+    voice = wiring.connect(journal, mic[1], wire)
+    assert wiring.connected(wire, voice)
+    yield voice
     if entry := journal.active(wiring.KIND, wiring.KEY):
         undo_entry(journal, entry)
+    voice.close()
 
 
 def tone(hertz, seconds, level=0.4, rate=48000):
@@ -159,11 +162,12 @@ def test_new_microphone_becomes_main(linked, wire, mic):
 
 
 def test_voice_goes_through_clean(linked, wire, mic, report):
+    linked.order("clean", 0)  # чистая нота для очистки не голос, здесь проверяем саму дорогу
     near, far, box = Ears(mic[1]), Ears(wire.exit), {}
 
     def listen(name, ears):
         with com.apartment():
-            box[name] = ears.hear(4.5)
+            box[name] = ears.hear(6.5)
 
     threads = [threading.Thread(target=listen, args=pair) for pair in (("near", near), ("far", far))]
     for thread in threads:
@@ -176,12 +180,115 @@ def test_voice_goes_through_clean(linked, wire, mic, report):
     near.close()
     far.close()
     starts = [next(n for n, value in enumerate(envelope(box[name])) if value > 0.05) * 10 for name in ("near", "far")]
-    voice = box["far"][starts[1] * 48 + 24000:][:48000 * 2]
+    # поддельный микрофон спотыкается, когда в него начинают играть. После такого обрыва помощник держит
+    # запас побольше, поэтому ровным голос должен быть уже через две секунды
+    voice = box["far"][starts[1] * 48 + 96000:][:48000 * 2]
     note, clean = pitch(voice, 380, 500)
     report(f"голос: опоздал на {starts[1] - starts[0]} мс, чистота {clean:.3f}, разрывов {len(clicks(voice, note))}")
     assert starts[1] - starts[0] < 250
     assert abs(note - 440) <= 2 and clean > 0.97
     assert len(clicks(voice, note)) <= 1
+
+
+class Room(Mouth):
+    """Всё, что микрофон слышит, кроме голоса: полсекунды шипит, полсекунды тихо."""
+
+    def __init__(self, ident, samples):
+        self.output = mixer.Output(ident)
+        self.voice = self.output.voice(48000, 1)
+        data = samples.tobytes()
+        block = (ctypes.c_char * len(data)).from_buffer_copy(data)
+        for _ in range(12):
+            self.voice.add(block)
+        self.voice.start()
+
+
+def breath(seconds=1.0, level=0.15):
+    chance = random.Random(7)
+    size = int(48000 * seconds)
+    return array.array("h", (int(32767 * level * chance.uniform(-1, 1) * (n < size // 2)) for n in range(size)))
+
+
+def keys(seconds=1.0, level=0.5):
+    chance = random.Random(8)
+    out = array.array("h", bytes(int(48000 * seconds) * 2))
+    for start in range(4000, len(out) - 2000, 9000):
+        for n in range(400):
+            out[start + n] = int(32767 * level * chance.uniform(-1, 1) * math.exp(-n / 60))
+    return out
+
+
+def loudness(samples):
+    return math.sqrt(sum(v * v for v in samples) / max(1, len(samples))) / 32767
+
+
+@pytest.mark.parametrize("noise", [breath, keys])
+def test_noise_does_not_reach_others(linked, wire, mic, report, noise):
+    room = Room(mic[0], noise())
+    try:
+        linked.order("clean", 0)
+        dirty = loudness(hear(wire.exit, 1.5))
+        linked.order("clean", 1)
+        clean = loudness(hear(wire.exit, 1.5, skip=1.0))
+    finally:
+        room.close()
+    report(f"{noise.__name__}: было {dirty:.4f}, стало {clean:.4f}")
+    assert dirty > 0.004 and clean < dirty / 8
+
+
+def test_voice_volume_and_hush(linked, wire, mic, report):
+    linked.order("clean", 0)
+    mouth = Mouth(mic[0], level=0.2)
+    levels = []
+    for volume, duck in ((1, 1), (1, 0.4), (2, 1), (0, 1)):
+        linked.order("volume", volume)
+        linked.order("duck", duck)
+        levels.append(strength(hear(wire.exit, 0.4, skip=0.8), 440))
+    mouth.close()
+    report(f"громкость голоса обычная, под звук, вдвое, выключен: {[round(one, 3) for one in levels]}")
+    usual = levels[0]
+    assert usual > 0.1
+    assert levels[1:] == [pytest.approx(usual * 0.4, rel=0.1), pytest.approx(usual * 2, rel=0.1), pytest.approx(0, abs=0.005)]
+
+
+def test_nobody_hears_himself(wire, mic):
+    """Галочки «Прослушивать» несут голос в наушники. Пока включён саундпад, их нет, потом они как были."""
+    devices.listen(wire.exit, True, mic[0])
+    devices.listen(mic[1], True, wire.entry)  # след от 3.2.0-beta.1
+    journal = Journal()
+    voice = wiring.connect(journal, mic[1], wire)
+    try:
+        assert not devices.listening(wire.exit)[0] and not devices.listening(mic[1])[0]
+    finally:
+        undo_entry(journal, journal.active(wiring.KIND, wiring.KEY))
+        voice.close()
+    assert devices.listening(wire.exit) == (True, mic[0]) and not devices.listening(mic[1])[0]
+    devices.listen(wire.exit, False)
+
+
+def test_nothing_quietens_sounds(linked, wire, mic, player, tmp_path, report):
+    """Во время звонка Windows глушит остальное, а другие программы убавляют громкость в микшере. Наших звуков это не касается."""
+    song = tmp_path / "долгий.wav"
+    save_wave(song, tone(620, 12, 0.3))
+    found = com.POINTER()
+    with devices.Open(wire.entry).side(devices._Sessions) as sessions:
+        sessions.session(None, 0, ctypes.byref(found))
+    with com.Thing(found.value) as session, session.ask(devices._Share) as share:
+        share.set_volume(0.1, None)
+        share.set_mute(True, None)
+    player.route(ME, mic[0])
+    player.volume(ME, 0.0)
+    player.route(THEM, wire.entry)
+    player.play(str(song), 1.0)
+    player.told.wait(lambda one: one.get("playing"))
+    before = strength(hear(wire.exit, 0.4), 620)
+    call = subprocess.Popen([sys.executable, str(Path(__file__).with_name("call.py")), wire.exit], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True)  # звуки самой звонящей программы Windows не трогает
+    assert call.stdout.readline().strip() == "on"
+    during = strength(hear(wire.exit, 0.4, skip=2.5), 620)
+    call.communicate("", timeout=10)
+    report(f"звук до звонка {before:.3f}, во время {during:.3f}")
+    assert before == pytest.approx(0.3, rel=0.1) and during == pytest.approx(before, rel=0.1)
 
 
 def test_sound_goes_where_it_should(linked, wire, mic, player, tmp_path, report):
@@ -199,7 +306,7 @@ def test_sound_goes_where_it_should(linked, wire, mic, player, tmp_path, report)
     # слышат только другие, потом только сам человек
     assert strength(hear(wire.exit, 0.4, skip=0.3), song) > 0.05
     assert strength(hear(mic[1], 0.4, skip=0.1), song) < 0.01
-    devices.listen(mic[1], False)  # иначе звук из «наушников» вернётся в кабель через поддельный микрофон
+    linked.order("volume", 0)  # иначе звук из «наушников» вернётся в кабель через поддельный микрофон
     player.volume(ME, 1.0)
     player.volume(THEM, 0.0)
     time.sleep(0.5)
@@ -300,33 +407,55 @@ def test_search_waits_for_disk_but_not_for_processor():
     assert turn() == usual
 
 
-def test_crash_keeps_voice_and_next_start_brings_mic_back(wire, mic):
-    # программа подключила микрофон и упала: человека всё равно слышно, ведь голос передаёт сама Windows
+def wait(test, seconds=6.0):
+    until = time.monotonic() + seconds
+    while not test():
+        assert time.monotonic() < until, "не дождалась"
+        time.sleep(0.05)
+
+
+def test_crash_gives_mic_back(wire, mic):
+    # программа подключила микрофон и упала: помощник сам возвращает обычный, и человека снова слышно
     code = f"""if 1:
         import os
         from nigimi.core.journal import Journal
-        from nigimi.sound import cable, com, wiring
+        from nigimi.sound import cable, com, devices, wiring
         with com.apartment():
             wiring.connect(Journal(), {mic[1]!r}, cable.find())
+            print(devices.main(devices.RECORD), flush=True)
         os._exit(1)"""
-    subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2], check=False)
-    assert devices.mains(RECORD) == [wire.exit] * 3
-    mouth = Mouth(mic[0])
-    assert strength(hear(wire.exit, 0.5), 440) > 0.2
-    mouth.close()
-    # следующий запуск видит незакрытую запись и возвращает всё как было
+    done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[2], check=False,
+                          stdout=subprocess.PIPE, text=True)
+    assert done.stdout.strip() == wire.exit
+    wait(lambda: devices.mains(RECORD) == [mic[1]] * 3)
+    # следующий запуск видит незакрытую запись и закрывает её
     entry = Journal().active(wiring.KIND, wiring.KEY)
     undo_entry(Journal(), entry)
     assert devices.mains(RECORD) == [mic[1]] * 3
-    assert devices.listening(mic[1])[0] is False
     assert Journal().active(wiring.KIND, wiring.KEY) is None
+
+
+def test_power_cut_gives_mic_back_at_next_login(wire, mic):
+    """Свет пропал: основным остался виртуальный микрофон, а Нигими ещё не запустили."""
+    journal = Journal()
+    voice = wiring.connect(journal, mic[1], wire)
+    command = registry.read("HKCU", wiring.ONCE, wiring.NAME)[0]
+    assert len(command) <= 260
+    subprocess.run(command, check=True, timeout=10)
+    assert devices.mains(RECORD) == [wire.exit] * 3  # Нигими уже работает, мешать ей нельзя
+    voice.close()
+    subprocess.run(command, check=True, timeout=10)
+    assert devices.mains(RECORD) == [mic[1]] * 3
+    undo_entry(journal, journal.active(wiring.KIND, wiring.KEY))
+    assert registry.read("HKCU", wiring.ONCE, wiring.NAME) is None
 
 
 def test_own_choice_is_respected(wire, mic):
     journal = Journal()
-    wiring.connect(journal, mic[1], wire)
+    voice = wiring.connect(journal, mic[1], wire)
     devices.choose(mic[1], (2,))  # человек сам вернул микрофон для связи
     undo_entry(journal, journal.active(wiring.KIND, wiring.KEY))
+    voice.close()
     assert devices.mains(RECORD) == [mic[1]] * 3
 
 

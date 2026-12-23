@@ -9,6 +9,7 @@ from nigimi.core.journal import Journal
 from nigimi.sound import wiring
 from nigimi.sound.cable import Cable
 from nigimi.sound.devices import PLAY, RECORD
+from nigimi.sound.voice import Voice
 from nigimi.system import winapi
 from nigimi.ui.bridge import mic as page
 
@@ -33,11 +34,34 @@ class One:
         self.ident, self.name = ident, f"Устройство {ident}"
 
 
+class Helper:
+    """Поддельный помощник, который чистит голос."""
+
+    def __init__(self, mic):
+        self.mic, self.orders, self.state, self.ended = mic, {}, "ready", None
+
+    def order(self, what, value):
+        self.orders[what] = value
+
+    def alive(self):
+        return self.state == "ready"
+
+    def running(self):
+        return self.state in ("ready", "lost")
+
+    def close(self):
+        self.state = "closed"
+
+    def die(self):
+        self.state = "dead"
+        self.ended()
+
+
 class World:
     """Поддельная Windows: какие есть устройства, что основное и куда идёт голос."""
 
     def __init__(self, monkeypatch):
-        self.mics, self.phones, self.main, self.listens = ["usb", "webcam"], ["ears"], "usb", {}
+        self.mics, self.phones, self.main, self.voices = ["usb", "webcam"], ["ears"], "usb", []
         self.cable, self.broken, self.deaf = None, None, False
         for place, fakes in ((page.devices, dict(every=self.every, main=self.get_main, alive=lambda i: i in self.mics)),
                              (page.wiring, dict(connect=self.connect, connected=self.connected, disconnect=self.disconnect)),
@@ -70,13 +94,20 @@ class World:
     def connect(self, journal, mic, wire):
         if not journal.active(wiring.KIND, wiring.KEY):
             journal.open(wiring.KIND, wiring.KEY, {"mic": mic, "record": [self.main]}, cable=wire.exit)
-        self.main, self.listens = wire.exit, {mic: wire.entry}
+        self.main = wire.exit
+        self.voices.append(Helper(mic))
+        return self.voices[-1]
 
-    def connected(self, mic, wire):
-        return self.listens.get(mic) == wire.entry and self.main == wire.exit
+    def connected(self, wire, voice):
+        return voice is not None and voice.alive() and self.main == wire.exit
 
     def disconnect(self, entry):
-        self.main, self.listens = entry["before"]["record"][0], {}
+        self.main = entry["before"]["record"][0]
+
+    @property
+    def talks(self):
+        """Чей голос сейчас идёт другим."""
+        return [voice.mic for voice in self.voices if voice.alive()]
 
 
 @pytest.fixture
@@ -102,7 +133,7 @@ def test_one_button_does_everything(world):
     assert mic.state == "new" and mic.mic == "usb" and [one["key"] for one in mic.mics] == ["usb", "webcam"]
     mic.setup()
     assert mic.state == "on" and mic.linked and mic.entry == "vb-in" and mic.told[-1][0] == "ok"
-    assert world.main == "vb-out" and world.listens == {"usb": "vb-in"}
+    assert world.main == "vb-out" and world.talks == ["usb"]
     assert [one["key"] for one in mic.mics] == ["usb", "webcam"]  # свой виртуальный в списке не нужен
     assert {entry["kind"] for entry in Journal().entries(True)} == {"sound", "cable"}
 
@@ -112,12 +143,12 @@ def test_switch_off_and_exit_give_the_mic_back(world):
     mic.look(True)
     mic.setup()
     mic.setOn(False)
-    assert mic.state == "off" and world.main == "usb" and mic.entry is None and not mic.linked
+    assert mic.state == "off" and world.main == "usb" and mic.entry is None and not mic.linked and world.talks == []
     assert [entry["kind"] for entry in Journal().entries()] == ["cable"]  # в «Откате» мусора нет
     mic.setOn(True)
     assert mic.state == "on" and world.main == "vb-out"
     mic.close()
-    assert world.main == "usb" and Config()["sound_on"]
+    assert world.main == "usb" and Config()["sound_on"] and world.talks == []
     again = start()  # следующий запуск подключает сам
     assert again.state == "on" and again.linked and world.main == "vb-out"
 
@@ -148,14 +179,47 @@ def test_microphone_is_changed_and_unplugged(world):
     mic.look(True)
     mic.setup()
     mic.setMic("webcam")
-    assert world.listens == {"webcam": "vb-in"} and mic.linked
+    assert world.talks == ["webcam"] and mic.linked
     world.mics.remove("webcam")
-    world.listens = {}
+    world.voices[-1].state = "lost"
     mic._peek()
     assert mic.lost and not mic.linked and mic.state == "on"
     world.mics.append("webcam")  # воткнули обратно
     mic._peek()
-    assert mic.linked and not mic.lost
+    assert mic.linked and not mic.lost and world.talks == ["webcam"]
+
+
+def test_voice_settings_reach_the_helper(world):
+    mic = start()
+    mic.look(True)
+    mic.setup()
+    helper = world.voices[-1]
+    assert helper.orders == {"clean": 1.0, "volume": 1.0, "duck": 1.0}
+    mic.hush(True)
+    assert helper.orders["duck"] == page.HUSH
+    mic.setHush(False)
+    assert helper.orders["duck"] == 1.0
+    mic.setClean(False)
+    mic.setVoice(5)
+    assert helper.orders["clean"] == 0 and helper.orders["volume"] == 2.0 and mic.voice == 2.0
+    mic.setMic("webcam")  # новый помощник узнаёт всё то же самое
+    assert world.voices[-1].orders == {"clean": 0.0, "volume": 2.0, "duck": 1.0}
+
+
+def test_dead_helper_is_raised_once(world, monkeypatch):
+    mic = start()
+    mic.look(True)
+    mic.setup()
+    monkeypatch.setattr(page, "STURDY", -1)
+    world.voices[-1].die()
+    assert mic.linked and len(world.voices) == 2 and world.talks == ["usb"]
+    monkeypatch.setattr(page, "STURDY", 10)
+    world.voices[-1].die()  # сразу упал снова: не мучаем компьютер, а говорим человеку
+    assert not mic.linked and len(world.voices) == 2 and mic.note and world.main == "usb"
+    mic._peek()
+    assert len(world.voices) == 2
+    mic.setup()
+    assert mic.linked and mic.note == ""
 
 
 def test_other_default_is_not_fought(world):
@@ -206,4 +270,19 @@ def test_revert_on_undo_page_switches_off(world):
     world.disconnect(entry)
     journal.close(entry["id"])
     mic.reverted()
-    assert mic.state == "off" and not Config()["sound_on"]
+    assert mic.state == "off" and not Config()["sound_on"] and world.talks == []
+
+
+def test_rescue_command_fits_the_registry():
+    ident = "{0.0.1.00000000}.{6b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0}"
+    voice = Voice(ident, Cable("вход", ident), [ident, ident, ""])
+    voice._args[0] = r"C:\Program Files\Nigimi\app\bin\nigimi_voice.exe"
+    command = voice.rescue()
+    assert len(command) <= 260 and command.count("{6b1c2d3e") == 3 and command.endswith(" -") and "0.0.1" not in command
+
+
+def test_voice_volume_is_remembered(world):
+    mic = start()
+    mic.setVoice(1.4)
+    mic.close()
+    assert start().voice == 1.4

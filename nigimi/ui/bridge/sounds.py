@@ -280,7 +280,7 @@ class Sounds(QObject):
             self._talk.press(radio)
         self._now = {"key": key, "name": library.title(one.path), "at": 0.0, "length": one.length, "paused": False}
         self._ready_player().play(one.path, one.gain if self._config["sound_even"] else 1.0, TALK_LEAD if radio else 0.0)
-        self.moved.emit()
+        self._moved()
 
     @Slot(str)
     def press(self, key: str) -> None:
@@ -309,7 +309,7 @@ class Sounds(QObject):
         elif radio := self._radio:
             self._talk.press(radio)
         self._ready_player().pause(paused)
-        self.moved.emit()
+        self._moved()
 
     @Slot(float)
     def seek(self, second: float) -> None:
@@ -339,6 +339,10 @@ class Sounds(QObject):
             self._let_go.start()
             if error := state["error"]:
                 self.toast.emit("bad", tr("snd_fail", name=library.title(one.path), error=explain(error)))
+        self._moved()
+
+    def _moved(self) -> None:
+        self._mic.hush(bool(self._now) and not self._now["paused"] and self._volumes[THEM] > 0)
         self.moved.emit()
 
     # --- громкость ------------------------------------------------------------------------------------
@@ -348,6 +352,7 @@ class Sounds(QObject):
         if self._player is not None:
             self._player.volume(side, self._volumes[side])
         self._save.start()
+        self._moved()
         self.changed.emit()
 
     def _save_volumes(self) -> None:
@@ -484,6 +489,7 @@ class Sounds(QObject):
     rows = Property(QObject, lambda self: self._rows, constant=True)
     view = Property(str, lambda self: self._view, notify=listed)
     total = Property(int, lambda self: self._total, notify=listed)
+    shown = Property(int, lambda self: min(self._total, SHOWN), notify=listed)
     known = Property(int, lambda self: len(self._shelf.all()), notify=listed)
     scanning = Property(bool, lambda self: self._scanning, notify=listed)
     place = Property(str, lambda self: self._place, notify=listed)

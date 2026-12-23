@@ -61,6 +61,22 @@ class _Volume(Thing):
     get_mute = Method(15, POINTER)
 
 
+class _Sessions(Thing):
+    IID = "{77aa99a0-1bd6-484f-8bc7-2c654c9a9b6f}"
+    session = Method(3, POINTER, w.DWORD, POINTER)
+
+
+class _Session(Thing):
+    IID = "{bfb7ff88-7239-4fc9-8fa2-07c950be9c6d}"
+    set_ducking = Method(16, w.BOOL)
+
+
+class _Share(Thing):
+    IID = "{87ce5498-68d6-44e5-9215-6da47ef883d8}"
+    set_volume = Method(3, ctypes.c_float, POINTER)
+    set_mute = Method(5, w.BOOL, POINTER)
+
+
 class _Policy(Thing):
     """То, чем пользуется сама панель «Звук». Меняет основное устройство и его свойства."""
 
@@ -228,6 +244,22 @@ def mute(ident: str, on: bool) -> None:
         volume.set_mute(on, None)
 
 
+def stay_loud(ident: str, full: bool = False) -> None:
+    """Когда включается голосовой чат, Windows глушит остальные звуки на 80%. Наши звуки просим не трогать.
+
+    full: заодно вернуть полную громкость в микшере Windows, если её убавила другая программа.
+    """
+    found = POINTER()
+    with Open(ident).side(_Sessions) as sessions:
+        sessions.session(None, 0, ctypes.byref(found))
+    with Thing(found.value) as plain, plain.ask(_Session) as session:
+        session.set_ducking(True)
+        if full:
+            with plain.ask(_Share) as share:
+                share.set_volume(1.0, None)
+                share.set_mute(False, None)
+
+
 def listening(ident: str) -> tuple[bool, str]:
     """Галочка «Прослушивать с данного устройства»: стоит ли она и куда идёт звук."""
     out = []
@@ -241,7 +273,7 @@ def listening(ident: str) -> tuple[bool, str]:
 
 
 def listen(ident: str, on: bool, to: str = "") -> None:
-    """Ставит эту галочку: дальше голос передаёт сама Windows, даже если программа закроется."""
+    """Ставит или снимает эту галочку."""
     with _policy() as policy:
         value = VARIANT.words(to) if to else VARIANT()
         policy.put(ident, False, ctypes.byref(LISTEN_TO), ctypes.byref(value))

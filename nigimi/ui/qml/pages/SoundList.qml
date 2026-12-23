@@ -52,7 +52,7 @@ Item {
                 elide: Text.ElideMiddle
                 color: Theme.faint
                 font.pixelSize: 12
-                text: list.count === 0 ? "" : (Sounds.scanning ? Tr.f("snd_scanning", { place: Sounds.place }) : (Sounds.total > list.count ? Tr.f("snd_more", { n: list.count, all: Sounds.total }) : ""))
+                text: Sounds.shown === 0 ? "" : (Sounds.scanning ? Tr.f("snd_scanning", { place: Sounds.place }) : (Sounds.total > Sounds.shown ? Tr.f("snd_more", { n: Sounds.shown, all: Sounds.total }) : ""))
             }
         }
     }

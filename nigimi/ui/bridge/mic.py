@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
@@ -9,17 +11,21 @@ from ...core.config import Config
 from ...core.i18n import explain, tr
 from ...sound import cable, com, devices, wiring
 from ...sound.devices import PLAY, RECORD
+from ...sound.voice import Voice
 from ...system import winapi
 from .base import Jobs
 from .system import undo_entry
 
 LOG = log.get("mic")
+STURDY = 10.0  # помощник прожил дольше: сбой случайный, поднимаем снова
+HUSH = 0.4  # такая часть голоса остаётся, пока играет звук
 
 
 class Mic(QObject):
     """Виртуальный микрофон саундпада: какие есть устройства, подключён ли он и слышно ли нас."""
 
     changed = Signal()
+    tuned = Signal()
     switched = Signal(bool)
     heard = Signal()
     toast = Signal(str, str)
@@ -36,12 +42,20 @@ class Mic(QObject):
         self._linked = False
         self._busy = ""  # setup, link или remove
         self._note = ""
+        self._voice: Voice | None = None
+        self._voice_since = 0.0
+        self._playing = False
         self._watcher: devices.Watcher | None = None
         self._seen = False
         self._level = 0.0
         self._guard = QTimer(self)
         self._guard.setInterval(15_000)
         self._guard.timeout.connect(self._peek)
+        self._loud = config["sound_voice"]
+        self._save = QTimer(self)  # ползунок двигают мелкими шагами, записываем, когда его отпустили
+        self._save.setSingleShot(True)
+        self._save.setInterval(500)
+        self._save.timeout.connect(self._keep)
 
     def _work(self, job, done=None, fail=None) -> None:
         self._jobs.run(com.inside(job), done, fail)
@@ -72,7 +86,7 @@ class Mic(QObject):
         """Перечитывает устройства и смотрит, всё ли подключено."""
         if self._busy:
             return
-        mic = self._config["sound_mic"]
+        mic, voice = self._config["sound_mic"], self._voice
 
         def look() -> dict:
             found = cable.find()
@@ -83,7 +97,7 @@ class Mic(QObject):
             looped = phones and devices.main(PLAY) not in [one.ident for one in phones]
             return {"cable": found, "mics": mics, "phones": phones, "usual": usual or next(iter(idents), ""),
                     "spare": phones[0].ident if looped else "",
-                    "linked": bool(found and mic in idents and wiring.connected(mic, found))}
+                    "linked": bool(found and mic in idents and wiring.connected(found, voice))}
 
         self._work(look, self._surveyed, self._no_answer)
 
@@ -113,11 +127,17 @@ class Mic(QObject):
             self.toast.emit("warn", tr("snd_lost"))
         elif self.on:
             self._guard.start()
-            # микрофон только что подключили: Windows любит сразу сделать его основным
-            if not self._linked and self._config["sound_mic"] in {one["key"] for one in self._mics} - before:
+            # микрофон только что подключили (Windows любит сразу сделать его основным) или голос оборвался
+            here = {one["key"] for one in self._mics}
+            broken = self._voice is not None and not self._voice.running()
+            sturdy = time.monotonic() - self._voice_since > STURDY
+            if broken and not sturdy:
+                self._note = tr("snd_voice_silent")
+                self._work(self._parting())
+            elif not self._linked and self._config["sound_mic"] in (here if broken else here - before):
                 self._link()
-        elif entry := self._journal.active(wiring.KIND, wiring.KEY):
-            self._work(lambda: self._give_back(entry))
+        elif self._journal.active(wiring.KIND, wiring.KEY):
+            self._work(self._parting())
         self._watch()
         self.changed.emit()
 
@@ -125,8 +145,8 @@ class Mic(QObject):
         """Всё ли на месте. Полный осмотр, только если что-то изменилось."""
         if self._busy or self._cable is None:
             return
-        mic, wire = self._config["sound_mic"], self._cable
-        self._work(lambda: devices.alive(mic) and wiring.connected(mic, wire),
+        mic, wire, voice = self._config["sound_mic"], self._cable, self._voice
+        self._work(lambda: devices.alive(mic) and wiring.connected(wire, voice),
                    lambda fine: None if fine and self._linked else self._survey(), lambda _error: self._survey())
 
     # --- включение ------------------------------------------------------------------------------
@@ -152,15 +172,59 @@ class Mic(QObject):
 
     def _link(self, after=None) -> None:
         """Подключает выбранный микрофон."""
-        mic, wire = self._config["sound_mic"], self._cable
+        mic, wire, old = self._config["sound_mic"], self._cable, self._voice
+        self._voice = None
 
-        def done(_result) -> None:
+        def work() -> Voice:
+            if old:
+                old.close()
+            return wiring.connect(self._journal, mic, wire)
+
+        def done(voice: Voice) -> None:
+            self._voice, self._voice_since = voice, time.monotonic()
+            voice.ended = lambda: self._jobs.ui(self._survey)
+            self._tune()
             if after:
                 after()
             self._end(True)
 
         self._begin("link")
-        self._work(lambda: wiring.connect(self._journal, mic, wire), done, self._failed)
+        self._work(work, done, self._failed)
+
+    def _tune(self) -> None:
+        """Рассказывает помощнику, что делать с голосом."""
+        if self._voice:
+            self._voice.order("clean", float(self._config["sound_clean"]))
+            self._voice.order("volume", self._loud)
+            self._voice.order("duck", HUSH if self._playing and self._config["sound_hush"] else 1.0)
+
+    def hush(self, playing: bool) -> None:
+        """Другим сейчас играет звук: голос делаем тише, чтобы его не перекрывать."""
+        self._playing = playing
+        self._tune()
+
+    @Slot(bool)
+    def setClean(self, on: bool) -> None:
+        self._config["sound_clean"] = on
+        self._tuned()
+
+    @Slot(bool)
+    def setHush(self, on: bool) -> None:
+        self._config["sound_hush"] = on
+        self._tuned()
+
+    @Slot(float)
+    def setVoice(self, value: float) -> None:
+        self._loud = round(min(2.0, max(0.0, value)), 2)
+        self._save.start()
+        self._tuned()
+
+    def _tuned(self) -> None:
+        self._tune()
+        self.tuned.emit()
+
+    def _keep(self) -> None:
+        self._config["sound_voice"] = self._loud
 
     @Slot()
     def setup(self) -> None:
@@ -195,15 +259,23 @@ class Mic(QObject):
             self.setup()
             return
         self._turn(False)
-        entry = self._journal.active(wiring.KIND, wiring.KEY)
         self._begin("link")
-        self._work(lambda: self._give_back(entry), lambda _result: self._end(False), self._failed)
+        self._work(self._parting(), lambda _result: self._end(False), self._failed)
 
-    def _give_back(self, entry: dict | None) -> None:
-        """Обычный микрофон снова основной. Запись из журнала убираем: человек сам этим управляет."""
-        if entry:
-            wiring.disconnect(entry)
-            self._journal.drop(entry["id"])
+    def _parting(self) -> Callable[[], None]:
+        """Работа, после которой обычный микрофон снова основной, а помощник закрыт."""
+        entry, voice, self._voice = self._journal.active(wiring.KIND, wiring.KEY), self._voice, None
+
+        def work() -> None:
+            try:
+                if entry:
+                    wiring.disconnect(entry)
+                    self._journal.drop(entry["id"])  # человек сам этим управляет, в «Откате» запись не нужна
+            finally:
+                if voice:
+                    voice.close()
+
+        return work
 
     @Slot()
     def remove(self) -> None:
@@ -213,8 +285,10 @@ class Mic(QObject):
         self._turn(False)
         self._config["sound_ready"] = False
 
+        part = self._parting()
+
         def work() -> None:
-            self._give_back(self._journal.active(wiring.KIND, wiring.KEY))
+            part()
             cable.remove()
             if entry := self._journal.active("cable", "vb"):
                 self._journal.close(entry["id"])
@@ -231,6 +305,8 @@ class Mic(QObject):
         """На странице «Откат» вернули микрофон или убрали драйвер."""
         if self.on and not self._journal.active(wiring.KIND, wiring.KEY):
             self._turn(False)
+            if self._voice:
+                self._work(self._parting())
         if self._known:
             self._survey()
 
@@ -282,10 +358,11 @@ class Mic(QObject):
     def close(self) -> None:
         """Выход из программы: микрофон в Windows снова обычный."""
         self._guard.stop()
+        self._keep()
         if self._watcher:
             self._watcher.close()
-        if entry := self._journal.active(wiring.KIND, wiring.KEY):
-            worker = threading.Thread(target=com.inside(lambda: self._give_back(entry)), name="mic", daemon=True)
+        if self._voice or self._journal.active(wiring.KIND, wiring.KEY):
+            worker = threading.Thread(target=com.inside(self._parting()), name="mic", daemon=True)
             worker.start()
             worker.join(8)
 
@@ -314,4 +391,7 @@ class Mic(QObject):
     phonesList = Property("QVariantList", lambda self: self._phones, notify=changed)
     mic = Property(str, lambda self: self._config["sound_mic"], notify=changed)
     phones = Property(str, lambda self: self._config["sound_phones"], notify=changed)
+    clean = Property(bool, lambda self: self._config["sound_clean"], notify=tuned)
+    quieter = Property(bool, lambda self: self._config["sound_hush"], notify=tuned)
+    voice = Property(float, lambda self: self._loud, notify=tuned)
     level = Property(float, lambda self: self._level, notify=heard)
