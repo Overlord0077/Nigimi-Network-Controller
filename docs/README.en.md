@@ -6,13 +6,13 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 <p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.1 (test), GPL-3.0 licence, 5 languages, no ads"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.1, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.1, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="../README.md">Русский</a></sub>
 </p>
 
 <p align="center"><img src="en/panel.webp" width="860" alt="Nigimi dashboard during a game"></p>
 
-> Version 3.1 is a test version, now being tried on real computers. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi-Network-Controller/issues/new).
+> Version 3.1 is a test version, now being tried on real computers. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi/issues/new).
 
 ## Highlights
 
@@ -97,7 +97,7 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow.
 
@@ -133,12 +133,12 @@ Speed limits need the [WinDivert](https://github.com/basil00/WinDivert) driver. 
 | Frames in the game | [PresentMon](https://github.com/GameTechDev/PresentMon) |
 | Interface | Python 3.13, Qt Quick and custom shaders |
 
-GitHub tests every build on real Windows: limits on live downloads, tweaks and their undo, installing over the old version and uninstalling without leftovers. Results are in [Actions](https://github.com/Overlord0077/Nigimi-Network-Controller/actions).
+GitHub tests every build on real Windows: limits on live downloads, tweaks and their undo, installing over the old version and uninstalling without leftovers. Results are in [Actions](https://github.com/Overlord0077/Nigimi/actions).
 
 </details>
 
 ## Code and licence
 
-Author: [Overlord0077](https://github.com/Overlord0077). The source code is open and lives in the [`source`](https://github.com/Overlord0077/Nigimi-Network-Controller/tree/source) branch, so anyone can check what a program with administrator rights really does.
+Author: [Overlord0077](https://github.com/Overlord0077). The source code is open and lives in the [`source`](https://github.com/Overlord0077/Nigimi/tree/source) branch, so anyone can check what a program with administrator rights really does.
 
 Licensed under [GPL-3.0](../LICENSE). You may read, change and share the code, but a changed version must stay open under GPL-3.0 and credit the author. Licences of third-party parts are in [`docs/licenses`](licenses).

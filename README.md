@@ -6,13 +6,13 @@
 <p align="center"><img src="docs/ru/tags.svg" alt="Windows 10 и 11, версия 3.1 тестовая, лицензия GPL-3.0, 5 языков, без рекламы"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe"><img src="docs/ru/download.png" width="400" alt="Скачать Nigimi 3.1, тестовая версия"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe"><img src="docs/ru/download.png" width="400" alt="Скачать Nigimi 3.1, тестовая версия"></a><br>
 <sub>Windows 10 и 11, 64 бита · бесплатно · <a href="docs/README.en.md">English</a></sub>
 </p>
 
 <p align="center"><img src="docs/ru/panel.webp" width="860" alt="Главный экран Nigimi во время игры"></p>
 
-> Версия 3.1 тестовая, сейчас она проходит проверку на живых компьютерах. Нашёл ошибку, [расскажи о ней](https://github.com/Overlord0077/Nigimi-Network-Controller/issues/new).
+> Версия 3.1 тестовая, сейчас она проходит проверку на живых компьютерах. Нашёл ошибку, [расскажи о ней](https://github.com/Overlord0077/Nigimi/issues/new).
 
 ## Главное
 
@@ -97,7 +97,7 @@ FPS игры и отдельно FPS монитора, просадки, пин�
 
 ## Установка
 
-1. Скачай [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi-Network-Controller/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe) и запусти. Python и остальное уже внутри. Старые версии установщик уберёт сам.
+1. Скачай [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.1.0-beta.3/Nigimi_Setup.exe) и запусти. Python и остальное уже внутри. Старые версии установщик уберёт сам.
 2. Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажми «Подробнее», потом «Выполнить в любом случае». Так она встречает любую программу без платной подписи. Если в Windows 11 включён Smart App Control, программы без подписи она может не пускать совсем.
 3. Nigimi откроется и дальше будет жить в трее, рядом с часами. Если значка не видно, он за стрелкой `^`.
 
@@ -133,12 +133,12 @@ FPS игры и отдельно FPS монитора, просадки, пин�
 | Кадры в игре | [PresentMon](https://github.com/GameTechDev/PresentMon) |
 | Интерфейс | Python 3.13, Qt Quick и свои шейдеры |
 
-Каждую сборку GitHub проверяет на настоящей Windows: лимиты на живых загрузках, твики с откатом, установку поверх старой версии и удаление без следов. Результаты лежат во вкладке [Actions](https://github.com/Overlord0077/Nigimi-Network-Controller/actions).
+Каждую сборку GitHub проверяет на настоящей Windows: лимиты на живых загрузках, твики с откатом, установку поверх старой версии и удаление без следов. Результаты лежат во вкладке [Actions](https://github.com/Overlord0077/Nigimi/actions).
 
 </details>
 
 ## Код и лицензия
 
-Автор: [Overlord0077](https://github.com/Overlord0077). Исходный код открыт и лежит в ветке [`source`](https://github.com/Overlord0077/Nigimi-Network-Controller/tree/source): можно проверить, что именно делает программа с правами администратора.
+Автор: [Overlord0077](https://github.com/Overlord0077). Исходный код открыт и лежит в ветке [`source`](https://github.com/Overlord0077/Nigimi/tree/source): можно проверить, что именно делает программа с правами администратора.
 
 Лицензия [GPL-3.0](LICENSE). Код можно смотреть, менять и распространять, но изменённая версия тоже должна быть с открытым кодом под GPL-3.0 и с указанием автора. Лицензии чужих частей лежат в [`docs/licenses`](docs/licenses).
