@@ -37,6 +37,7 @@ datas = [
     (str(ui / "icons"), "nigimi/ui/icons"),
     (str(ui / "fonts"), "nigimi/ui/fonts"),
     (str(ROOT / "licenses"), "licenses"),
+    (str(ROOT / "LICENSE"), "."),
     (str(ROOT / "bin"), "bin"),
 ]
 datas += [(str(path), "nigimi/ui/shaders") for path in (ui / "shaders").glob("*.qsb")]
