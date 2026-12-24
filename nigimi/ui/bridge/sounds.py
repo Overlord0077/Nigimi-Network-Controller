@@ -550,17 +550,17 @@ class Sounds(QObject):
     # --- клавиши ----------------------------------------------------------------------------------------
 
     def keys(self, own: dict[str, str]) -> tuple[dict[str, str], dict[str, frozenset[int]]]:
-        """Какие сочетания ловить сейчас и какие из них могут быть одной клавишей без Ctrl и Alt. own: общие клавиши."""
+        """Какие сочетания ловить сейчас и каким из них можно быть буквой или цифрой без Ctrl и Alt. own: общие клавиши."""
         if not self._mic.on:
             return {}, {}
         wanted = own | {f"sound:{key}": combo for key, combo in self._shelf.keys.items()}
-        alone = dict.fromkeys(wanted, hotkeys.HANDY)
+        alone = {}
         if self._menu >= 0:
             digits = {f"pick:{n}": str(n) for n in range(10)} | {f"pick:{n}:pad": f"Num{n}" for n in range(10)}
             digits["pick:esc"] = "Esc"
             taken = set(wanted.values())
             digits = {name: combo for name, combo in digits.items() if combo not in taken}
-            wanted, alone = wanted | digits, alone | dict.fromkeys(digits, hotkeys.ANY)
+            wanted, alone = wanted | digits, dict.fromkeys(digits, hotkeys.ANY)
         return wanted, alone
 
     def show_errors(self, errors: dict[str, str]) -> None:

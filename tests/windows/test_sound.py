@@ -537,18 +537,24 @@ def pressed(code):
     return bool(winapi.user32.GetAsyncKeyState(code) & 0x8000)
 
 
-def click(window, combo):
-    """Щёлкает по крестику в поле, где стоит это сочетание."""
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
+def field_of(window, combo):
+    """Поле клавиши, где стоит это сочетание."""
 
     def inside(item):
         yield item
         for child in item.childItems():
             yield from inside(child)
 
-    field = next(one for one in inside(window.contentItem()) if one.property("recording") is False and one.property("value") == combo)
-    spot = field.mapToScene(field.boundingRect().topRight()).toPoint() + QPoint(-14, int(field.height() / 2))
+    return next(one for one in inside(window.contentItem())
+                if one.property("recording") is False and one.property("value") == combo and one.isVisible())
+
+
+def click(window, field, left):
+    """Щёлкает по полю, отступив столько от правого края. 14: крестик."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    spot = field.mapToScene(field.boundingRect().topRight()).toPoint() + QPoint(-left, int(field.height() / 2))
     QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
 
 
@@ -591,7 +597,7 @@ def test_whole_program(desk, mic, tmp_path, report):
     desk.shot(program.window, "sounds-list")
 
     # крестик у клавиши: настоящий щелчок мышью
-    click(program.window, "F9")
+    click(program.window, field_of(program.window, "F9"), 14)
     desk.wait(lambda: mine["Барабан"] not in sounds._shelf.keys, 3)
     sounds.setKey(mine["Барабан"], "F9")
 

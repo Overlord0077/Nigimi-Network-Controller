@@ -486,7 +486,7 @@
  "key_sound_up": "Louder",
  "key_sound_down": "Quieter",
  "snd_help": "How to use it",
- "snd_help_1": "Star your favourite sounds or give them keys. F1–F12, the number pad and combinations with Ctrl or Alt all work.",
+ "snd_help_1": "Star your favourite sounds or give them keys. F1–F11, the number pad and any combination with Ctrl, Alt, Shift or Win work.",
  "snd_help_2": "In the game press {key} and pick a sound with a digit.",
  "snd_help_3": "Discord: Settings → Voice & Video → Input Device → Default. There, switch off noise suppression, echo cancellation and automatic gain control: Nigimi removes the noise, while they cut the music out.",
  "snd_help_4": "In the game choose the default microphone. If there is no such option, choose CABLE Output.",

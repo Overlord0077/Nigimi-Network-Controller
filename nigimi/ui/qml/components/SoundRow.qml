@@ -42,6 +42,6 @@ Card {
         TitleButton { opacity: row.hovered ? 1 : 0; anchors.verticalCenter: parent.verticalCenter; icon: "folder-open"; tip: Tr.s.files_show; onClicked: Sounds.reveal(row.key) }
         TitleButton { anchors.verticalCenter: parent.verticalCenter; icon: "star"; lit: row.star; tip: row.star ? Tr.s.snd_unstar : Tr.s.snd_star; onClicked: Sounds.star(row.key) }
         Item { width: 6; height: 1 }
-        KeyField { anchors.verticalCenter: parent.verticalCenter; width: 190; height: 36; alone: true; value: row.combo; error: row.wrong; onPicked: (v) => Sounds.setKey(row.key, v) }
+        KeyField { anchors.verticalCenter: parent.verticalCenter; width: 190; height: 36; value: row.combo; error: row.wrong; onPicked: (v) => Sounds.setKey(row.key, v) }
     }
 }

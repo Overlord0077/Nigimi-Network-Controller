@@ -6,8 +6,9 @@ FocusScope {
     property string value: ""
     property string error: ""
     property bool recording: false
-    property bool alone: false  // хватит и одной клавиши, без Ctrl и Alt
-    property var read: (event) => App.keyName(event.key, event.nativeScanCode, event.modifiers, root.alone)
+    property string refusal: Tr.s.key_bad  // что сказать, если нажатая клавиша одна не годится
+    property bool refused: false
+    property var read: (event) => App.keyName(event.key, event.nativeScanCode, event.modifiers)
     signal picked(string value)
     width: 190
     height: 38
@@ -15,7 +16,7 @@ FocusScope {
     Accessible.role: Accessible.Button
     Accessible.name: value
 
-    onRecordingChanged: App.recordKeys(recording)
+    onRecordingChanged: { refused = false; App.recordKeys(recording) }
     onActiveFocusChanged: if (!activeFocus) recording = false
     Component.onDestruction: if (recording) App.recordKeys(false)
 
@@ -25,10 +26,12 @@ FocusScope {
             return
         }
         event.accepted = true
-        if (event.key === Qt.Key_Escape) { recording = false; return }
-        if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) { recording = false; root.picked(""); return }
-        var text = root.read(event)
+        const lone = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier | Qt.MetaModifier))
+        if (lone && event.key === Qt.Key_Escape) { recording = false; return }
+        if (lone && (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete)) { recording = false; root.picked(""); return }
+        const text = root.read(event)
         if (text !== "") { recording = false; root.picked(text) }
+        else if (event.key < Qt.Key_Shift || (event.key > Qt.Key_Alt && event.key !== Qt.Key_AltGr)) refused = true
     }
 
     NeonRect {
@@ -46,6 +49,7 @@ FocusScope {
     Row {
         anchors { centerIn: parent; horizontalCenterOffset: -clear.width / 2 }
         spacing: 6
+        scale: Math.min(1, (root.width - clear.width - 12) / Math.max(1, implicitWidth))
         LayoutMirroring.enabled: false
         visible: !root.recording && root.value !== ""
         Repeater {
@@ -58,16 +62,19 @@ FocusScope {
                 color: Theme.alpha(Theme.accent, 0.10)
                 border.width: 1
                 border.color: Theme.alpha(Theme.accent, 0.35)
-                Label { id: key; anchors.centerIn: parent; text: parent.modelData; font.pixelSize: 12; font.weight: Font.Medium }
+                Label { id: key; anchors.centerIn: parent; text: parent.modelData === "NumPlus" ? "Num+" : parent.modelData; font.pixelSize: 12; font.weight: Font.Medium }
             }
         }
     }
     Label {
         anchors.centerIn: parent
         visible: root.recording || root.value === ""
-        text: root.recording ? Tr.s.key_press : Tr.s.key_none
+        width: Math.min(implicitWidth, root.width - 12)
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 9
+        text: !root.recording ? Tr.s.key_none : root.refused && root.refusal !== "" ? root.refusal : Tr.s.key_press
         font.pixelSize: 12
-        color: root.recording ? Theme.accent : Theme.faint
+        color: !root.recording ? Theme.faint : root.refused && root.refusal !== "" ? Theme.mute : Theme.accent
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.forceActiveFocus(); root.recording = !root.recording } }
     Item {

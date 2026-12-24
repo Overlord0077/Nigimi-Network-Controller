@@ -486,7 +486,7 @@
  "key_sound_up": "Lauter",
  "key_sound_down": "Leiser",
  "snd_help": "So geht’s",
- "snd_help_1": "Markiere Lieblingssounds mit dem Stern oder gib ihnen Tasten. F1–F12, der Ziffernblock und Kombinationen mit Strg oder Alt gehen.",
+ "snd_help_1": "Markiere Lieblingssounds mit dem Stern oder gib ihnen Tasten. F1–F11, der Ziffernblock und alle Kombinationen mit Strg, Alt, Umschalt oder Win gehen.",
  "snd_help_2": "Drück im Spiel {key} und wähle den Sound per Ziffer.",
  "snd_help_3": "Discord: Einstellungen → Sprache & Video → Eingabegerät → Default. Schalte dort Rauschunterdrückung, Echounterdrückung und automatische Verstärkungsregelung aus: Geräusche entfernt Nigimi, und sie verschlucken die Musik.",
  "snd_help_4": "Wähle im Spiel das Standardmikrofon. Gibt es das nicht, nimm CABLE Output.",

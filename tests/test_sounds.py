@@ -111,7 +111,7 @@ def test_keys_work_only_while_soundpad_is_on(desk):
     desk.setKey(key, "F9")
     own = {"sound_menu": "Ctrl+Alt+S"}
     wanted, alone = desk.keys(own)
-    assert wanted == {"sound_menu": "Ctrl+Alt+S", f"sound:{key}": "F9"} and alone[f"sound:{key}"] == hotkeys.HANDY
+    assert wanted == {"sound_menu": "Ctrl+Alt+S", f"sound:{key}": "F9"} and not alone
     desk._mic.on = False
     assert desk.keys(own) == ({}, {})
     other = desk.put("второй.mp3")
@@ -132,7 +132,7 @@ def test_menu_pages_and_digits(desk):
     assert wanted["pick:3"] == "3" and wanted["pick:3:pad"] == "Num3" and alone["pick:3"] == hotkeys.ANY
     assert wanted["pick:esc"] == "Esc" and "pick:5:pad" not in wanted  # Num5 уже отдана звуку
     for name, combo in wanted.items():
-        assert hotkeys.parse(combo, alone[name])
+        assert hotkeys.parse(combo, alone.get(name, hotkeys.ALONE))
     desk.pressed("pick:0")
     assert [row["name"] for row in desk.menuRows] == ["звук 10", "звук 11", "звук 12"] and not desk.menuMore
     desk.pressed("pick:2:pad")

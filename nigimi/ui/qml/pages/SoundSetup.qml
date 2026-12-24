@@ -65,7 +65,7 @@ Scroller {
                     id: ways
                     anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
                     OptionRow { icon: "keyboard"; title: Tr.s.snd_talk; text: Tr.s.snd_talk_text
-                        KeyField { width: 120; value: Sounds.talk; read: (event) => Sounds.talkName(event.nativeScanCode); onPicked: (v) => Sounds.setTalk(v) } }
+                        KeyField { width: 120; refusal: ""; value: Sounds.talk; read: (event) => Sounds.talkName(event.nativeScanCode); onPicked: (v) => Sounds.setTalk(v) } }
                     OptionRow { icon: "volume-2"; title: Tr.s.snd_even; text: Tr.s.snd_even_text; divider: false
                         NeonSwitch { checked: Sounds.even; label: Tr.s.snd_even; onToggled: (v) => Sounds.setEven(v) } }
                 }
@@ -90,7 +90,7 @@ Scroller {
                             text: wrong !== "" ? wrong : (Tr.s["key_" + modelData.key + "_text"] || "")
                             tone: wrong !== "" ? Theme.mute : Theme.accent
                             divider: index < 3
-                            KeyField { alone: true; value: one.held[one.modelData.key]; error: one.wrong; onPicked: (v) => Settings.set("hotkey_" + one.modelData.key, v) }
+                            KeyField { value: one.held[one.modelData.key]; error: one.wrong; onPicked: (v) => Settings.set("hotkey_" + one.modelData.key, v) }
                         }
                     }
                 }

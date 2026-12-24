@@ -231,10 +231,9 @@ class App(QObject):
     def recordKeys(self, on: bool) -> None:
         self.keysPaused.emit(on)
 
-    @Slot(int, int, int, bool, result=str)
-    def keyName(self, key: int, scan: int, modifiers: int, alone: bool) -> str:
-        """alone: годится и одна клавиша без Ctrl и Alt, если она не нужна для письма."""
-        return hotkeys.from_event(key, scan, modifiers, hotkeys.HANDY if alone else hotkeys.ALONE)
+    @Slot(int, int, int, result=str)
+    def keyName(self, key: int, scan: int, modifiers: int) -> str:
+        return hotkeys.from_event(key, scan, modifiers)
 
     def set_key_errors(self, errors: dict[str, str]) -> None:
         self._key_errors = errors

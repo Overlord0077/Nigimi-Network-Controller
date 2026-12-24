@@ -1,5 +1,18 @@
 # Что нового
 
+## 3.2.0-beta.6
+
+Тестовая версия. Горячие клавиши теперь можно собрать из любых кнопок клавиатуры.
+
+- Подходит любая клавиша вместе с Ctrl, Alt, Shift или Win: `Shift+\`, `Ctrl+;`, `Alt+Enter`, стрелки, Tab, знаки препинания, F13–F24. Раньше Нигими знала только буквы, цифры, F1–F12 и ещё несколько кнопок, а остальные молча пропускала.
+- Работает везде, где задаются клавиши: в настройках, у звуков саундпада и у кнопки рации. Раскладка не важна.
+- Без Ctrl, Alt, Shift или Win годятся F1–F11, цифры справа, Home, End, PageUp и другие клавиши, которыми не пишут. Если нажать одну букву, поле сразу подскажет, чего не хватает.
+- Не выбрать только PrintScreen, одну F12 и цифры справа вместе с Shift: последние две Windows оставляет себе.
+
+**Установка.** Нажми «Обновить» в самой программе или скачай `Nigimi_Setup.exe` ниже и запусти поверх прежней версии. Если Windows покажет синее окно, нажми «Подробнее», потом «Выполнить в любом случае».
+
+**English.** Test version. Hotkeys can now use any key on the keyboard together with Ctrl, Alt, Shift or Win: `Shift+\`, `Ctrl+;`, `Alt+Enter`, arrows, Tab, punctuation. It works in the settings, for soundboard sounds and for the push-to-talk key, in any layout. The exceptions are PrintScreen, F12 alone and number pad digits with Shift.
+
 ## 3.2.0-beta.5
 
 Тестовая версия. Лимит скорости больше не замораживает загрузку.

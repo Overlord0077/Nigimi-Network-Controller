@@ -486,7 +486,7 @@
  "key_sound_up": "调大音量",
  "key_sound_down": "调小音量",
  "snd_help": "使用方法",
- "snd_help_1": "给喜欢的声音加星标或设置按键。可用 F1–F12、小键盘数字以及 Ctrl 或 Alt 组合键。",
+ "snd_help_1": "给喜欢的声音加星标或设置按键。可用 F1–F11、小键盘数字以及任意 Ctrl、Alt、Shift 或 Win 组合键。",
  "snd_help_2": "在游戏中按 {key}，再用数字选择声音。",
  "snd_help_3": "Discord：设置 → 语音和视频 → 输入设备 → Default（默认）。同时关闭噪声抑制、回声消除和自动增益控制：噪音由 Nigimi 消除，而它们会滤掉音乐。",
  "snd_help_4": "在游戏里选择默认麦克风。没有这一项就选 CABLE Output。",

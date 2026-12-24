@@ -14,13 +14,25 @@ from . import winapi
 LOG = log.get("hotkeys")
 MODS = {"ctrl": 0x2, "alt": 0x1, "shift": 0x4, "win": 0x8}
 KEYS = {**{chr(c): c for c in range(0x41, 0x5B)}, **{str(d): 0x30 + d for d in range(10)},
-        **{f"F{n}": 0x6F + n for n in range(1, 13)}, "Insert": 0x2D, "Home": 0x24, "End": 0x23, "PageUp": 0x21,
-        "PageDown": 0x22, "Pause": 0x13, "Space": 0x20, "Num0": 0x60, "Num1": 0x61, "Num2": 0x62, "Num3": 0x63,
-        "Num4": 0x64, "Num5": 0x65, "Num6": 0x66, "Num7": 0x67, "Num8": 0x68, "Num9": 0x69, "Esc": 0x1B}
+        "`": 0xC0, "-": 0xBD, "=": 0xBB, "[": 0xDB, "]": 0xDD, "\\": 0xDC, ";": 0xBA, "'": 0xDE, ",": 0xBC, ".": 0xBE, "/": 0xBF,
+        "<\\": 0xE2,  # лишняя клавиша у левого Shift: в Европе на ней «<», у нас бывает ещё одна «\»
+        "Space": 0x20, "Enter": 0x0D, "Tab": 0x09, "Backspace": 0x08, "Delete": 0x2E, "Esc": 0x1B, "CapsLock": 0x14,
+        "NumLock": 0x90, "Left": 0x25, "Up": 0x26, "Right": 0x27, "Down": 0x28,
+        **{f"F{n}": 0x6F + n for n in range(1, 25)}, "Insert": 0x2D, "Home": 0x24, "End": 0x23, "PageUp": 0x21,
+        "PageDown": 0x22, "Pause": 0x13, "ScrollLock": 0x91, "PrintScreen": 0x2C, "Menu": 0x5D, "Clear": 0x0C,
+        **{f"Num{n}": 0x60 + n for n in range(10)}, "Num*": 0x6A, "NumPlus": 0x6B, "Num-": 0x6D, "Num.": 0x6E, "Num/": 0x6F,
+        "Mute": 0xAD, "VolumeDown": 0xAE, "VolumeUp": 0xAF, "NextTrack": 0xB0, "PrevTrack": 0xB1, "StopMusic": 0xB2,
+        "PlayPause": 0xB3}
+CODES = {name.lower(): code for name, code in KEYS.items()} | {f"key{code}": code for code in range(1, 255)}
+NAMES = {code: name for name, code in KEYS.items()}
 WM_HOTKEY, WM_APP = 0x0312, 0x8000
-ALONE = frozenset(range(0x70, 0x7C))  # F1–F12 можно и без Ctrl с Alt
-HANDY = ALONE | set(range(0x60, 0x6A)) | {0x2D, 0x24, 0x23, 0x21, 0x22, 0x13}  # звуку ещё цифры справа и соседи
-ANY = frozenset(KEYS.values())  # пока открыто меню звуков, годится что угодно
+ANY = frozenset(CODES.values())  # пока открыто меню звуков, годится что угодно
+# этими пишут и ходят по тексту: без Ctrl, Alt, Shift или Win такая клавиша перестала бы работать во всех программах
+WRITING = {code for name, code in KEYS.items() if len(name) == 1} | {
+    KEYS[name] for name in ("<\\", "Space", "Enter", "Tab", "Backspace", "Delete", "Esc", "CapsLock", "NumLock", "Left", "Up",
+                            "Right", "Down")}
+ALONE = ANY - WRITING
+HOLD = {0, 1, 2, 4, 5, 6, 0x10, 0x11, 0x12, 0x5B, 0x5C, *range(0xA0, 0xA6), 0xE5, 0xE7, 0xFF}  # Shift и прочие, мышь, пустые коды
 
 
 def parse(text: str, alone: frozenset[int] = ALONE) -> tuple[int, int]:
@@ -33,8 +45,7 @@ def parse(text: str, alone: frozenset[int] = ALONE) -> tuple[int, int]:
         if part.lower() not in MODS:
             raise ValueError(part)
         mods |= MODS[part.lower()]
-    names = {name.lower(): code for name, code in KEYS.items()}
-    code = names.get(parts[-1].lower())
+    code = CODES.get(parts[-1].lower())
     if code is None:
         raise ValueError(parts[-1])
     if not mods and code not in alone:
@@ -42,32 +53,41 @@ def parse(text: str, alone: frozenset[int] = ALONE) -> tuple[int, int]:
     return mods, code
 
 
-# Qt отдаёт букву текущей раскладки, а на русской это «Т» вместо «N». Место клавиши одно и то же.
-ROWS = {0x10: "QWERTYUIOP", 0x1E: "ASDFGHJKL", 0x2C: "ZXCVBNM", 0x02: "1234567890"}
-PLACES = {start + i: letter for start, row in ROWS.items() for i, letter in enumerate(row)}
-QT_NAMES = {0x01000006: "Insert", 0x01000010: "Home", 0x01000011: "End", 0x01000016: "PageUp",
-            0x01000017: "PageDown", 0x01000008: "Pause", 0x20: "Space"}
+# У этих клавиш Qt называет саму клавишу, а не букву
+SPECIAL = {0x20: "Space", 0x01000000: "Esc", 0x01000001: "Tab", 0x01000002: "Tab", 0x01000003: "Backspace", 0x01000004: "Enter",
+           0x01000005: "Enter", 0x01000006: "Insert", 0x01000007: "Delete", 0x01000008: "Pause", 0x01000009: "PrintScreen",
+           0x0100000A: "PrintScreen", 0x0100000B: "Clear", 0x01000010: "Home", 0x01000011: "End", 0x01000012: "Left",
+           0x01000013: "Up", 0x01000014: "Right", 0x01000015: "Down", 0x01000016: "PageUp", 0x01000017: "PageDown",
+           0x01000024: "CapsLock", 0x01000025: "NumLock", 0x01000026: "ScrollLock", 0x01000055: "Menu",
+           **{0x0100002F + n: f"F{n}" for n in range(1, 25)}}
+PAD = {**{0x30 + n: f"Num{n}" for n in range(10)}, 0x2A: "Num*", 0x2B: "NumPlus", 0x2D: "Num-", 0x2E: "Num.", 0x2C: "Num.",
+       0x2F: "Num/"}
+# Остальные узнаём по месту: Qt отдаёт букву текущей раскладки, а на русской это «Т» вместо «N»
+ROWS = {0x02: "1234567890-=", 0x10: "QWERTYUIOP[]", 0x1E: "ASDFGHJKL;'`", 0x2B: "\\ZXCVBNM,./"}
+PLACES = {start + i: KEYS[letter] for start, row in ROWS.items() for i, letter in enumerate(row)} | {0x56: KEYS["<\\"]}
 
 
-def from_event(key: int, scan: int, modifiers: int, alone: frozenset[int] = ALONE) -> str:
+def _code(scan: int) -> int:
+    """Код, который Windows даст клавише на этом месте при нынешней раскладке: на немецкой Y и Z стоят наоборот."""
+    if not winapi.WINDOWS:
+        return PLACES.get(scan, 0)
+    return winapi.user32.MapVirtualKeyW(0xE000 | scan & 0xFF if scan & 0x100 else scan, 3)
+
+
+def from_event(key: int, scan: int, modifiers: int) -> str:
     """Нажатие в окне настроек -> «Ctrl+Alt+N». Пусто, если такое сочетание не подходит."""
-    if 0x30 <= key <= 0x39:
-        name = f"Num{key - 0x30}" if modifiers & 0x20000000 else chr(key)
-    elif 0x41 <= key <= 0x5A:
-        name = chr(key)
-    elif 0x01000030 <= key <= 0x0100003B:
-        name = f"F{key - 0x0100002F}"
-    elif key in QT_NAMES:
-        name = QT_NAMES[key]
-    elif key < 0x01000000 and scan in PLACES:
-        name = PLACES[scan]
-    else:
-        return ""
+    name = PAD.get(key, "") if modifiers & 0x20000000 else ""
+    name = name or SPECIAL.get(key, "")
+    if not name:
+        code = _code(scan)
+        if code in HOLD:
+            return ""
+        name = NAMES.get(code) or f"Key{code}"
     held = [text for text, bit in (("Ctrl", 0x04000000), ("Alt", 0x08000000), ("Shift", 0x02000000),
                                    ("Win", 0x10000000)) if modifiers & bit]
     text = "+".join([*held, name])
     try:
-        parse(text, alone)
+        parse(text)
     except ValueError:
         return ""
     return text
