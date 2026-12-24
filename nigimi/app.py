@@ -155,17 +155,25 @@ class Program:
 
     def run(self) -> int:
         self.start()
-        fresh = "--updated" in self.args  # новую версию человек только что поставил кнопкой, её надо показать
-        hidden = "--tray" in self.args or (self.config["start_hidden"] and not fresh)
-        if self.fresh or not hidden:
+        if "--updated" in self.args:
+            self._back()
+        elif self.fresh or not ("--tray" in self.args or self.config["start_hidden"]):
             self.show()
         elif "--tray" not in self.args:
             self.tray.say(tr("tray_hello"), tr("tray_hello_text"))
-        if fresh:
-            self.app.greet()
         code = self.qt.exec()
         self.finish()
         return code
+
+    def _back(self) -> None:
+        """Новую версию человек только что поставил кнопкой, её надо показать. Но не окном поверх игры."""
+        from .ui.bridge.overlay import DESK
+
+        if self.overlay.where == DESK:
+            self.show()
+            self.app.toast.emit("ok", self.app.news)
+        else:
+            self._hud("download", self.app.news, "#35ffa4")
 
     def start(self) -> None:
         from PySide6.QtCore import QTimer

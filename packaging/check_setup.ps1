@@ -103,6 +103,70 @@ Check "убранный ярлык не вернулся" (-not (Test-Path $desk
 Check "автозапуск остался" ((schtasks /Query /TN Nigimi 2>$null | Out-String) -match "Nigimi")
 Check "виртуальный микрофон в комплекте" (Test-Path "$env:ProgramFiles\Nigimi\app\bin\VBCABLE_Driver_Pack46.zip")
 
+Write-Host "Обновляю посреди игры"
+Add-Type @"
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class Desk {
+    delegate bool Each(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr data);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    static string Title(IntPtr window) { var text = new StringBuilder(200); GetWindowText(window, text, 200); return text.ToString(); }
+    public static string Front() { return Title(GetForegroundWindow()); }
+    public static string[] Ours() {
+        var found = new List<string>();
+        EnumWindows((window, data) => { if (IsWindowVisible(window) && Title(window).StartsWith("Nigimi")) found.Add(Title(window)); return true; }, IntPtr.Zero);
+        return found.ToArray(); }
+}
+"@
+$folder = "$env:TEMP\Grand Theft Auto V"
+New-Item $folder -ItemType Directory -Force | Out-Null
+Copy-Item "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" "$folder\GTA5.exe"
+Set-Content "$folder\game.ps1" -Encoding utf8 @'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -Namespace Win -Name Front -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'
+$form = New-Object Windows.Forms.Form -Property @{ Text = "Fake game"; FormBorderStyle = "None"; StartPosition = "Manual"; BackColor = "DarkGreen" }
+$form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$form.Add_Shown({ [Win.Front]::keybd_event(18, 0, 0, [UIntPtr]::Zero); [void][Win.Front]::SetForegroundWindow($form.Handle); [Win.Front]::keybd_event(18, 0, 2, [UIntPtr]::Zero) })
+[void]$form.ShowDialog()
+'@
+function Session {
+    # номер включённого сейчас игрового режима: у каждого включения он свой
+    (Get-Content "$env:ProgramData\Nigimi\journal.json" -Raw | ConvertFrom-Json | Where-Object { $_.kind -eq "session" -and $_.active }).id
+}
+$game = Start-Process "$folder\GTA5.exe" "-NoProfile -ExecutionPolicy Bypass -File `"$folder\game.ps1`"" -PassThru -WindowStyle Hidden
+Start-Sleep 12
+Write-Host "    впереди: $([Desk]::Front())"
+# человек свернулся к окну Nigimi поверх игры и нажал в нём «Обновить»
+Start-Process $app
+Start-Sleep 3
+Write-Host "    впереди: $([Desk]::Front()), окна: $([Desk]::Ours() -join ', ')"
+$before = Session
+$p = Start-Process $Setup "/VERYSILENT /NORESTART /MERGETASKS=autostart,!desktopicon /RELAUNCH=1" -PassThru
+$null = $p.Handle
+$watch = [Diagnostics.Stopwatch]::StartNew()
+$fronts = @(); $windows = @(); $done = 0
+while ($watch.Elapsed.TotalSeconds -lt 90 -and (-not $done -or $watch.Elapsed.TotalSeconds -lt $done + 12)) {
+    if (-not $done -and $p.HasExited) { $done = $watch.Elapsed.TotalSeconds }
+    $now = [Desk]::Front()
+    if (-not $fronts -or $fronts[-1] -ne $now) { $fronts += $now }
+    if ($done) { $windows += [Desk]::Ours() }
+    Start-Sleep -Milliseconds 100
+}
+$windows = @($windows | Select-Object -Unique)
+$running = @(Get-Process Nigimi -ErrorAction SilentlyContinue)
+Check "встала за время игры" ($done -and $p.ExitCode -eq 0 -and $running.Count -eq 1) "код $($p.ExitCode), $([int]$done) с, процессов: $($running.Count)"
+Check "игра осталась впереди" ($fronts[-1] -eq "Fake game") "впереди были: $($fronts -join ' > ')"
+Check "вместо окна короткая надпись" ("Nigimi" -notin $windows -and "Nigimi hud" -in $windows) "окна: $($windows -join ', ')"
+$after = Session
+Check "игровой режим выключился и включился снова" ($before -and $after -and $before -ne $after) "был $before, стал $after"
+Check "игра цела" (-not $game.HasExited)
+Stop-Process $game -Force -ErrorAction SilentlyContinue
+Start-Sleep 1
+Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host "Обновляю поверх работающей"
 $code = Run $Setup $silent
 Check "обновление" ($code -eq 0 -and -not (Get-Process Nigimi -ErrorAction SilentlyContinue)) "код $code"

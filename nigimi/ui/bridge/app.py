@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import subprocess
 import threading
-import time
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
@@ -55,7 +54,6 @@ class App(QObject):
         self._state = ("idle", "", "")
         for source in (game, net):
             source.changed.connect(lambda: self.refresh())
-        game.changed.connect(lambda: self.changed.emit() if self._step else None)  # обновление ждёт конца игры
         self.refresh()
         self._daily = QTimer(self)
         self._daily.setInterval(12 * 3600 * 1000)
@@ -148,9 +146,6 @@ class App(QObject):
         threading.Thread(target=self._get, args=(self._update,), name="update", daemon=True).start()
 
     def _get(self, release: update.Release) -> None:
-        def playing() -> bool:
-            return self._game.current is not None
-
         def show(step: str, part: int = 0) -> None:
             def apply() -> None:
                 self._step, self._part = step, part
@@ -159,11 +154,9 @@ class App(QObject):
             self._jobs.ui(apply)
 
         try:
-            setup = update.fetch(release, lambda part: show("load", part), playing)
+            setup = update.fetch(release, lambda part: show("load", part))
             show("install")
-            while playing():  # окно установщика вылезло бы поверх игры
-                time.sleep(1)
-            code = update.install(setup)
+            code = update.install(setup, quiet=self._game.current is not None)
             # обычно установщик закрывает нас раньше, чем закончит сам
             raise OSError(tr("update_code", code=code))
         except Exception as exc:  # noqa: BLE001
@@ -174,13 +167,12 @@ class App(QObject):
     def _update_text(self) -> str:
         if not self._step:
             return tr("update_go", v=self._update.version) if self._update.version else ""
-        if self._game.current:
-            return tr("update_wait")
         return tr("update_load", n=self._part) if self._step == "load" else tr("update_install")
 
-    def greet(self) -> None:
-        """Первый запуск после обновления одной кнопкой."""
-        self.toast.emit("ok", tr("update_done", v=__version__))
+    @property
+    def news(self) -> str:
+        """Первые слова после обновления одной кнопкой."""
+        return tr("update_done", v=__version__)
 
     def tidy(self) -> None:
         if not self._step:

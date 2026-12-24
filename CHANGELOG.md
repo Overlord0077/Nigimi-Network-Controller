@@ -1,5 +1,17 @@
 # Что нового
 
+## 3.2.0-beta.4
+
+Тестовая версия. Нигими больше не ждёт, пока ты закроешь игру, чтобы обновиться.
+
+- Нажал «Обновить», и новая версия ставится сразу, даже посреди игры. Меняются только файлы самой Нигими, игру она не трогает.
+- Посреди игры установка идёт без окон и не сворачивает игру. Нигими сама вернётся в трей и покажет короткую надпись поверх экрана.
+- Пока она ставится, около десяти секунд, не работают мини-панель, игровой режим, саундпад и лимиты скорости. Потом всё включается само, а лимиты, если в настройках стоит «Помнить ограничения».
+
+**Установка.** Версии 3.2.0-beta.3 и старше ещё ждут конца игры. Чтобы не ждать, скачай `Nigimi_Setup.exe` ниже и запусти поверх прежней версии. Если Windows покажет синее окно, нажми «Подробнее», потом «Выполнить в любом случае».
+
+**English.** Test version. Nigimi no longer waits for you to close the game before updating: press Update and it installs right away, without windows on top of the game. Only Nigimi's own files change. For about ten seconds the mini panel, game mode, soundboard and speed limits are off, then they come back by themselves. Versions up to 3.2.0-beta.3 still wait, so to skip that, download `Nigimi_Setup.exe` below and run it over the old version.
+
 ## 3.2.0-beta.3
 
 Тестовая версия. Саундпад стал удобным проигрывателем, а у окна появились новые живые фоны и цвета.

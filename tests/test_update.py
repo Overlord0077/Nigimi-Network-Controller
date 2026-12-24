@@ -7,8 +7,10 @@ import ssl
 import threading
 
 import pytest
+from PySide6.QtCore import QObject, Signal
 
 from nigimi.system import update
+from nigimi.ui.bridge import app as page
 
 BODY = bytes(range(256)) * 3000
 
@@ -77,11 +79,53 @@ def test_foreign_file_is_thrown_away(shelf):
         assert not (update.folder() / update.SETUP).exists()
 
 
-def test_download_waits_for_the_game(shelf):
-    """Во время игры интернет нужен ей: скачивание стоит и продолжается потом."""
-    playing = iter([False, False, True, True, True])
-    assert update.fetch(shelf.release, lambda _part: None, lambda: next(playing, False)).read_bytes() == BODY
-    assert len(shelf.asked) == 2 and shelf.asked[1].startswith("bytes=")
+class Side(QObject):
+    """Соседние части программы, которым окно только рассказывает о себе."""
+
+    changed = Signal()
+    ruleCount = muteCount = 0
+    active, gameName = False, ""
+
+    def __init__(self, current=None):
+        super().__init__()
+        self.current = current
+
+
+class Jobs:
+    def ui(self, func):
+        func()
+
+
+@pytest.mark.parametrize("game", [None, (4242, "D:\\Games\\GTA5.exe", "GTA V")])
+def test_button_never_waits_for_the_game(monkeypatch, shelf, game):
+    """Меняются файлы самой Нигими, а не игры, поэтому ждать её конца незачем. Но и окон поверх неё быть не должно."""
+    installed = []
+    monkeypatch.setattr(update, "install", lambda setup, quiet: installed.append((setup.read_bytes(), quiet)) or 5)
+    window = page.App(Jobs(), Side(game), Side(), None)
+    said, steps = [], []
+    window.toast.connect(lambda kind, _text: said.append(kind))
+    window.changed.connect(lambda: steps.append(window.updateText))
+    window._get(shelf.release)
+    assert installed == [(BODY, game is not None)]
+    assert any("100" in step for step in steps)
+    assert said == ["bad"] and not window.updating  # установщик вернул ошибку, кнопку можно нажать снова
+
+
+@pytest.mark.parametrize("quiet, key", [(False, "/SILENT"), (True, "/VERYSILENT")])
+def test_installer_is_silent_over_the_game(monkeypatch, tmp_path, quiet, key):
+    ran = []
+
+    class Setup:
+        def __init__(self, line, **_more):
+            ran.extend(line)
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(update.subprocess, "Popen", Setup)
+    monkeypatch.setattr(update.autostart, "enabled", lambda: True)
+    assert update.install(tmp_path / update.SETUP, quiet) == 0
+    assert ran[1] == key and "/RELAUNCH=1" in ran
 
 
 def item(tag, prerelease=True, **more):

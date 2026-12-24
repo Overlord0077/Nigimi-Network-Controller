@@ -141,18 +141,16 @@ def tidy() -> None:
     shutil.rmtree(folder(), ignore_errors=True)
 
 
-def fetch(release: Release, tell: Callable[[int], None], wait: Callable[[], bool] = lambda: False) -> Path:
+def fetch(release: Release, tell: Callable[[int], None]) -> Path:
     """Скачивает установщик и сверяет с отпечатком. Оборвалась связь: продолжает с того же места.
 
-    tell получает проценты. Пока wait отвечает True, скачивание стоит: интернет сейчас нужен игре."""
+    tell получает проценты."""
     tidy()
     folder().mkdir(parents=True)
     part, setup = folder() / "part", folder() / SETUP
     seen, have, fails, told = hashlib.sha256(), 0, 0, -1
     with open(part, "wb") as file:
         while have < release.size:
-            while wait():
-                time.sleep(1)
             before = have
             try:
                 with _open(release.url, have) as reply:
@@ -160,7 +158,7 @@ def fetch(release: Release, tell: Callable[[int], None], wait: Callable[[], bool
                         file.seek(0)
                         file.truncate()
                         seen, have = hashlib.sha256(), 0
-                    while not wait() and (block := reply.read(CHUNK)):
+                    while block := reply.read(CHUNK):
                         file.write(block)
                         seen.update(block)
                         have += len(block)
@@ -169,7 +167,7 @@ def fetch(release: Release, tell: Callable[[int], None], wait: Callable[[], bool
                         if (now := 100 * have // release.size) != told:
                             told = now
                             tell(now)
-                if have < release.size and not wait():
+                if have < release.size:
                     raise ConnectionError(tr("update_fail"))
             except (OSError, http.client.HTTPException) as error:
                 fails = 1 if have > before else fails + 1
@@ -184,12 +182,14 @@ def fetch(release: Release, tell: Callable[[int], None], wait: Callable[[], bool
     return setup
 
 
-def install(setup: Path) -> int:
-    """Запускает установщик и ждёт его. Обычно не дожидается: он просит нас закрыться и сам откроет новую версию."""
+def install(setup: Path, quiet: bool = False) -> int:
+    """Запускает установщик и ждёт его. Обычно не дожидается: он просит нас закрыться и сам откроет новую версию.
+
+    quiet: совсем без окна. Посреди игры оно бы её свернуло."""
     desktop = Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop" / "Nigimi.lnk"
     # автозапуск и ярлык оставляем как есть: человек мог убрать их уже после прошлой установки
     keep = {"autostart": autostart.enabled(), "desktopicon": desktop.exists()}
     tasks = ",".join(name if on else f"!{name}" for name, on in keep.items())
     clean = {name: value for name, value in os.environ.items() if not name.startswith("_PYI_")}
-    return subprocess.Popen([str(setup), "/SILENT", "/NORESTART", f"/MERGETASKS={tasks}", "/RELAUNCH=1"],
+    return subprocess.Popen([str(setup), "/VERYSILENT" if quiet else "/SILENT", "/NORESTART", f"/MERGETASKS={tasks}", "/RELAUNCH=1"],
                             cwd=str(setup.parent), env=clean).wait()
