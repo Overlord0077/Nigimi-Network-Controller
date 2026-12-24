@@ -3,6 +3,7 @@
 import array
 import ctypes
 import math
+import statistics
 import time
 from ctypes import c_uint32
 from ctypes import wintypes as w
@@ -78,6 +79,11 @@ def strength(samples, hertz, rate=48000):
     real = sum(v * math.cos(turn * n) for n, v in enumerate(samples))
     image = sum(v * math.sin(turn * n) for n, v in enumerate(samples))
     return 2 * math.hypot(real, image) / len(samples) / 32767
+
+
+def loudness(samples, hertz, step=2400):
+    """То же по кусочкам в 50 мс, берётся средний: громкость верна, даже если Windows у GitHub на миг порвала звук."""
+    return statistics.median(strength(samples[n:n + step], hertz) for n in range(0, len(samples) - step + 1, step))
 
 
 def envelope(samples, step=480):

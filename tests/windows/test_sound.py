@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ears import Ears, clicks, envelope, pitch, strength
+from ears import Ears, clicks, envelope, loudness, pitch, strength
 
 from nigimi.core.journal import Journal
 from nigimi.sound import cable, com, devices, library, mixer, wiring
@@ -243,7 +243,7 @@ def test_voice_volume_and_hush(linked, wire, mic, report):
     for volume, duck in ((1, 1), (1, 0.4), (2, 1), (0, 1)):
         linked.order("volume", volume)
         linked.order("duck", duck)
-        levels.append(strength(hear(wire.exit, 0.4, skip=0.8), 440))
+        levels.append(loudness(hear(wire.exit, 0.4, skip=0.8), 440))
     mouth.close()
     report(f"громкость голоса обычная, под звук, вдвое, выключен: {[round(one, 3) for one in levels]}")
     usual = levels[0]
@@ -281,11 +281,11 @@ def test_nothing_quietens_sounds(linked, wire, mic, player, tmp_path, report):
     player.route(THEM, wire.entry)
     player.play(str(song), 1.0)
     player.told.wait(lambda one: one.get("playing"))
-    before = strength(hear(wire.exit, 0.4), 620)
+    before = loudness(hear(wire.exit, 0.4), 620)
     call = subprocess.Popen([sys.executable, str(Path(__file__).with_name("call.py")), wire.exit], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True)  # звуки самой звонящей программы Windows не трогает
     assert call.stdout.readline().strip() == "on"
-    during = strength(hear(wire.exit, 0.4, skip=2.5), 620)
+    during = loudness(hear(wire.exit, 0.4, skip=2.5), 620)
     call.communicate("", timeout=10)
     report(f"звук до звонка {before:.3f}, во время {during:.3f}")
     assert before == pytest.approx(0.3, rel=0.1) and during == pytest.approx(before, rel=0.1)
