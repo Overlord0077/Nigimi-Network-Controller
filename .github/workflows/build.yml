@@ -25,7 +25,9 @@ jobs:
           - part: система
             files: tests --ignore=tests/windows/test_net.py --ignore=tests/windows/test_sound.py --ignore=tests/windows/test_keys.py
           - part: звук
-            files: tests/windows/test_sound.py tests/windows/test_keys.py
+            files: tests/windows/test_sound.py
+          - part: клавиши
+            files: tests/windows/test_keys.py
     env:
       PYTHONUTF8: "1"
     steps:
