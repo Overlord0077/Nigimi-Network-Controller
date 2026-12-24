@@ -11,10 +11,10 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "Overlord0077"
-            VALUE "FileDescription", "Nigimi voice"
+            VALUE "FileDescription", TITLE
             VALUE "FileVersion", TEXT
-            VALUE "InternalName", "nigimi_voice"
-            VALUE "OriginalFilename", "nigimi_voice.exe"
+            VALUE "InternalName", NAME
+            VALUE "OriginalFilename", NAME ".exe"
             VALUE "ProductName", "Nigimi"
             VALUE "ProductVersion", TEXT
         END

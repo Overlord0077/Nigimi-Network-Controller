@@ -17,7 +17,7 @@ from . import __version__
 from .core import paths
 from .system import winapi
 
-PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "sounds:list", "sounds:setup", "profiles", "check",
+PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "sounds:list", "sounds:setup", "profiles", "pc:parts", "check",
          "check:memory", "network:programs", "network:link", "network:dns", "tweaks", "files:clean", "files:disk",
          "files:games", "tools:tools", "tools:startup", "rollback", "settings:main", "settings:look",
          "settings:mini", "settings:keys")
@@ -92,6 +92,15 @@ def _voice() -> str:
     return "запускается"
 
 
+def _bench() -> str:
+    """То же для замеров: без указаний помощник ничего не нагружает и закрывается с кодом 2."""
+    from .pc import bench
+
+    code = subprocess.run([str(paths.bin_dir() / bench.PROGRAM)], timeout=20, check=False).returncode
+    _need(code == 2, f"ответил кодом {code}")
+    return "запускается"
+
+
 def run(folder: str) -> int:
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QSystemTrayIcon
@@ -105,6 +114,7 @@ def run(folder: str) -> int:
     report.check("network", _network)
     report.check("trust", _trust)
     report.check("voice", _voice)
+    report.check("bench", _bench)
 
     started = time.monotonic()
     program = app.Program(["--selftest"])

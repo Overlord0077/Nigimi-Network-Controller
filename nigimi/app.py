@@ -66,7 +66,7 @@ class Program:
         from .core.config import Config
         from .core.journal import Journal
         from .ui import mark
-        from .ui.bridge import (app, base, check, files, game, lag, link, mic, net, overlay, profiles, settings, sounds,
+        from .ui.bridge import (app, base, check, files, game, lag, link, mic, net, overlay, profiles, rating, settings, sounds,
                                 startup, stats, system)
         from .ui.tray import Tray
 
@@ -110,11 +110,13 @@ class Program:
         self.startup = startup.Startup(self.jobs, self.journal)
         self.mic = mic.Mic(self.config, self.jobs, self.journal)
         self.sounds = sounds.Sounds(self.config, self.jobs, self.mic, self.game)
+        self.rating = rating.Rating(self.jobs, self.game, self.stats, self.lag)
         self.names = {"Settings": self.settings, "Lang": self.lang, "App": self.app, "Stats": self.stats,
                       "Net": self.net, "Game": self.game, "Tweaks": self.tweaks, "Cleanup": self.cleanup,
                       "Tools": self.tools, "Dns": self.dns, "Journal": self.rollback, "Lag": self.lag,
                       "Link": self.link, "Overlay": self.overlay, "Profiles": self.profiles, "Check": self.check,
-                      "Files": self.files, "Startup": self.startup, "Mic": self.mic, "Sounds": self.sounds}
+                      "Files": self.files, "Startup": self.startup, "Mic": self.mic, "Sounds": self.sounds,
+                      "Rating": self.rating}
         self.engine = None
         self.window = None
         self.mini = None
@@ -128,7 +130,7 @@ class Program:
 
     def _connect(self) -> None:
         for source in (self.net, self.game, self.tweaks, self.cleanup, self.tools, self.dns, self.rollback, self.lag,
-                       self.link, self.profiles, self.check, self.files, self.startup, self.mic, self.sounds):
+                       self.link, self.profiles, self.check, self.files, self.startup, self.mic, self.sounds, self.rating):
             source.toast.connect(self.app.toast)
         self.app.toast.connect(self._to_tray)
         self.app.hideWanted.connect(self.hide)
@@ -344,7 +346,7 @@ class Program:
             self.tray.refresh()
             self.dns.relabel()
             self.rollback.relabel()
-            for part in (self.lag, self.link, self.profiles, self.check, self.files, self.mic):
+            for part in (self.lag, self.link, self.profiles, self.check, self.files, self.mic, self.rating):
                 part.relabel()
             self._set_keys()
         elif key == "stealth":
@@ -416,7 +418,7 @@ class Program:
         self._closing = True
         self.tray.show(False)
         for job in (self.hotkeys and self.hotkeys.close, self.overlay.close, self.lag.close, self.link.close,
-                    self.check.stop, self.files.close, self.sounds.close, self.mic.close, self.game.close,
+                    self.check.stop, self.rating.stop, self.files.close, self.sounds.close, self.mic.close, self.game.close,
                     self.net.close, self.stats.close,
                     self.jobs.close, self.bells and self.bells.close):
             if job:

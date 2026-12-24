@@ -34,6 +34,9 @@ QtObject {
     readonly property color limit: "#a56bff"
     readonly property color warn: "#ffc24b"
 
+    // баллы от 0 до 100: чем ниже, тем тревожнее. Меньше нуля: не узнали
+    function grade(score) { return score < 0 ? faint : (score >= 75 ? ok : (score >= 55 ? "#b6f24a" : (score >= 35 ? warn : mute))) }
+
     readonly property color surface: "#b40e111c"
     readonly property color surfaceSolid: "#10131e"
     readonly property color surfaceHi: "#c8181d2d"

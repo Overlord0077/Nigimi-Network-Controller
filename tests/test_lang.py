@@ -37,9 +37,10 @@ def test_every_used_string_exists():
 def test_built_names_exist(monkeypatch):
     """Строки, имена которых складываются из частей."""
     from nigimi.net import adapter, dns, route
+    from nigimi.pc import facts, score
     from nigimi.system import blackbox, cleanup, profiles, tools, tweaks
     from nigimi.system.gamemode import GameMode
-    from nigimi.ui.bridge import app, check, overlay, sounds
+    from nigimi.ui.bridge import app, check, overlay, rating, sounds
     from nigimi.ui.bridge import profiles as words
 
     monkeypatch.setattr(cleanup.games, "steam_root", lambda: "")
@@ -69,6 +70,23 @@ def test_built_names_exist(monkeypatch):
     wanted += [f"spot_{spot}" for spot in overlay.SPOTS] + [f"mini_when_{when}" for when in overlay.WHEN]
     wanted += [f"pf_{row.key}{tail}" for p in profiles.PROFILES for row in p.rows for tail in ("", "_text")]
     wanted += [name for names in words.LEVELS.values() for name in names]
+    wanted += [f"pf_level_{level}{tail}" for level in (profiles.AUTO, *profiles.GTA.levels) for tail in ("", "_text")]
+    wanted += ["pf_level_own"] + [f"pf_part_{part}" for part in words.PARTS.values()]
+    judge = Path(score.__file__).read_text(encoding="utf-8")
+    for block in judge.split("\ndef "):
+        for part in re.findall(r'Part\("(\w+)"', block):
+            wanted += [f"pc_note_{part}_{note}" for note in re.findall(r'Note\("(\w+)"', block)]
+            wanted += [f"pc_{part}", f"pc_about_{part}", f"pc_blind_{part}"]
+            wanted += [f"pc_share_{part}"] if "part.share" in block else []
+    for lines in re.findall(r"part\.lines(?:\.append\(| \+= \[)(.+)", judge):
+        wanted += [f"pc_line_{name}" for name in re.findall(r'\("(\w+)", ', lines)]
+    wanted += [f"pc_do_{key}{tail}" for key in re.findall(r'offer\("(\w+)"', judge) for tail in ("", "_text")]
+    wanted += [f"pc_can_{key}{tail}" for key in score.NEEDS for tail in ("", "_text")] + [f"pc_can_is_{how}" for how in score.EASY]
+    wanted += [f"pc_lack_{what}" for steps in score.NEEDS.values() for step in steps for what in step]
+    wanted += [f"pc_rank_{name}" for name in score.RANKS] + [f"pc_{kind}_{name}" for _, name in rating.LEVELS for kind in ("sum", "level")]
+    asked = re.findall(r'\bstep\("(\w+)"\)', Path(facts.__file__).read_text(encoding="utf-8"))
+    wanted += [f"pc_stage_{stage}" for stage in (*asked, "one", "all", "memory", "drives")]
+    wanted += [f"pc_is_{word}" for word in rating.WORDS] + ["pc_balance_gpu", "pc_balance_cpu"]
     wanted += [f"chk_{key}" for key in check.ICONS]
     wanted += [f"chk_{key}_text" for key in check.ICONS if not key.endswith("_ok")]
     wanted += [f"chk_do_{kind}" for kind in ("page", "profile", "url", "tweak", "open", "run")]
@@ -122,6 +140,6 @@ def test_nothing_is_forgotten():
     """Лишних строк, которые никто не показывает, быть не должно."""
     code = "\n".join(p.read_text(encoding="utf-8") for ext in ("*.qml", "*.py") for p in ROOT.rglob(ext))
     built = ("tw_", "group_", "tool_", "clean_", "dns_", "step_", "bench_", "theme_", "back_", "src_", "nav_", "tray_", "key_",
-             "lag_", "link_", "strip_", "spot_", "chk_", "pf_", "lv_", "files_", "game_t", "snd_sort_")
+             "lag_", "link_", "strip_", "spot_", "chk_", "pf_", "lv_", "files_", "game_t", "snd_sort_", "pc_")
     lost = [key for key in RU if key not in code and not key.startswith(built)]
     assert lost == []

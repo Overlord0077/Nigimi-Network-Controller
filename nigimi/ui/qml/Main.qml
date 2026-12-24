@@ -19,6 +19,7 @@ Window {
         { key: "game", icon: "swords" },
         { key: "sounds", icon: "music" },
         { key: "profiles", icon: "gamepad-2" },
+        { key: "pc", icon: "gauge" },
         { key: "check", icon: "stethoscope" },
         { key: "network", icon: "network" },
         { key: "tweaks", icon: "sliders-horizontal" },
@@ -29,7 +30,7 @@ Window {
     ]
     readonly property var sources: ({
         "dashboard": "pages/Dashboard.qml", "game": "pages/GamePage.qml", "sounds": "pages/SoundsPage.qml", "profiles": "pages/ProfilesPage.qml",
-        "check": "pages/CheckPage.qml", "network": "pages/NetPage.qml", "tweaks": "pages/TweaksPage.qml",
+        "pc": "pages/PcPage.qml", "check": "pages/CheckPage.qml", "network": "pages/NetPage.qml", "tweaks": "pages/TweaksPage.qml",
         "files": "pages/FilesPage.qml", "tools": "pages/ToolsPage.qml",
         "rollback": "pages/RollbackPage.qml", "settings": "pages/SettingsPage.qml"
     })
@@ -133,12 +134,15 @@ Window {
 
         Column {
             id: menu
+            // в низком окне пункты чуть ниже, чтобы меню не наехало на состояние программы
+            readonly property int cell: Math.min(44, Math.floor((side.height - 100) / win.pages.length) - spacing)
             anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 6; leftMargin: 14; rightMargin: 12 }
             spacing: 2
             Repeater {
                 model: win.pages
                 NavItem {
                     required property var modelData
+                    height: menu.cell
                     width: menu.width
                     icon: modelData.icon
                     text: Tr.s["nav_" + modelData.key]

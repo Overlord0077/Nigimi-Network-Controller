@@ -41,8 +41,7 @@ class Context:
 
     playing: str = ""  # папка запущенной игры, в неё не заглядываем
     gpu_temp: float = 0
-    vram: float = 0
-    hertz: int = 0
+    iron: profiles.Iron = profiles.Iron()
     library: tuple = ()
 
 
@@ -218,7 +217,7 @@ def game_settings(context: Context) -> list[Finding]:
         places = profiles.files(profile)
         if not places or profiles.running(profile):
             continue
-        heavy = [s.row.key for s in profiles.look(profile, places, context.vram, context.hertz)
+        heavy = [s.row.key for s in profiles.look(profile, places, context.iron)
                  if s.heavy and s.row.pick and s.row.gain >= 2]
         if heavy:
             out.append(Finding("game_heavy", WARN if "msaa" in heavy else TIP, {"name": profile.name, "n": len(heavy)},

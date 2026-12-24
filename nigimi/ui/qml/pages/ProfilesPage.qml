@@ -1,12 +1,15 @@
 import QtQuick
 import "../components"
 
-// Профили игр: что в настройках графики съедает кадры, и кнопка, которая это облегчает.
+// Профили игр: готовые уровни графики, что в ней съедает кадры, и кнопка, которая всё это ставит.
 Item {
     id: page
     readonly property int gap: Theme.gap
     readonly property var card: Profiles.card
+    readonly property bool leveled: Profiles.levels.length > 0
     Component.onCompleted: Profiles.refresh()
+    // игру закрыли или открыли, пока страница на экране
+    Timer { interval: 1500; repeat: true; running: page.visible && win.visible; onTriggered: Profiles.watch() }
 
     PageHead {
         id: head
@@ -18,7 +21,8 @@ Item {
             icon: "rocket"
             busy: Profiles.busy
             enabled: !Profiles.busy && Profiles.pickedCount > 0
-            text: Profiles.pickedCount > 0 ? Tr.f("pf_apply", { n: Profiles.pickedCount }) : Tr.s.pf_apply_none
+            text: page.leveled ? (Profiles.pickedCount > 0 ? Tr.f("pf_put", { n: Profiles.pickedCount }) : (page.card.running || rows.count === 0 ? Tr.s.pf_put_none : Tr.s.pf_put_done))
+                               : (Profiles.pickedCount > 0 ? Tr.f("pf_apply", { n: Profiles.pickedCount }) : Tr.s.pf_apply_none)
             onClicked: Profiles.apply()
         }
     }
@@ -38,6 +42,8 @@ Item {
                 required property bool found
                 required property bool running
                 required property int heavy
+                required property string level
+                readonly property bool good: key === "gta5" || heavy === 0
                 readonly property bool chosen: Profiles.current === key
                 width: side.width
                 height: 82
@@ -59,8 +65,10 @@ Item {
                     Label {
                         width: parent.width
                         font.pixelSize: 12
-                        text: game.running ? Tr.s.pf_running : (!game.found ? Tr.s.pf_missing : (game.heavy > 0 ? Tr.f("pf_heavy", { n: game.heavy }) : Tr.s.pf_light))
-                        color: game.running ? Theme.warn : (!game.found ? Theme.faint : (game.heavy > 0 ? Theme.warn : Theme.ok))
+                        text: game.running ? Tr.s.pf_running : (!game.found ? Tr.s.pf_missing
+                              : (game.key === "gta5" ? Tr.f("pf_now", { level: Tr.s["pf_level_" + (game.level || "own")] })
+                              : (game.heavy > 0 ? Tr.f("pf_heavy", { n: game.heavy }) : Tr.s.pf_light)))
+                        color: game.running ? Theme.warn : (!game.found ? Theme.faint : (game.good ? Theme.ok : Theme.warn))
                     }
                 }
                 MouseArea { anchors.fill: parent; anchors.margins: -14; cursorShape: Qt.PointingHandCursor; onClicked: Profiles.select(game.key) }
@@ -87,13 +95,33 @@ Item {
         id: table
         anchors { left: side.right; leftMargin: page.gap; right: parent.right; top: side.top; bottom: parent.bottom }
         padding: 18
-        Item {
+        Column {
             id: tableHead
             width: parent.width
-            height: 24
+            spacing: 10
             visible: rows.count > 0
-            Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.s.pf_eats; strong: true; font.pixelSize: 15 }
-            Label { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: Tr.s.pf_columns; color: Theme.faint; font.pixelSize: 12 }
+            Segmented {
+                visible: page.leveled
+                options: Profiles.levels
+                value: Profiles.level
+                onPicked: key => Profiles.setLevel(key)
+            }
+            Label {
+                visible: page.leveled
+                width: parent.width
+                text: Profiles.levelText + (Profiles.levelHint ? "\n" + Profiles.levelHint : "")
+                color: Profiles.level === "ultralow" ? Theme.warn : Theme.dim
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+                lineHeight: 1.15
+            }
+            Item {
+                width: parent.width
+                height: 22
+                Label { anchors { left: parent.left; verticalCenter: parent.verticalCenter } text: Tr.s.pf_eats; strong: true; font.pixelSize: 15 }
+                Label { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: Tr.s.pf_columns; color: Theme.faint; font.pixelSize: 12 }
+            }
         }
         ListView {
             id: rows
@@ -111,18 +139,20 @@ Item {
                 required property string text
                 required property string now
                 required property string goal
-                required property bool heavy
+                required property bool change
+                required property bool lighter
                 required property bool picked
+                readonly property color tone: lighter ? Theme.ok : Theme.accent
                 width: ListView.view.width - 8
                 height: Math.max(56, words.implicitHeight + 18)
-                opacity: heavy ? 1 : 0.6
+                opacity: change ? 1 : 0.6
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: title
                 Accessible.checked: picked
-                activeFocusOnTab: heavy
+                activeFocusOnTab: change
                 Keys.onSpacePressed: Profiles.toggle(key)
-                Tick { id: tick; anchors { left: parent.left; verticalCenter: parent.verticalCenter } checked: row.picked; focused: row.activeFocus; done: !row.heavy }
-                IconBox { id: pic2; anchors { left: tick.right; leftMargin: 14; verticalCenter: parent.verticalCenter } icon: row.icon_; size: 34; lit: row.heavy }
+                Tick { id: tick; anchors { left: parent.left; verticalCenter: parent.verticalCenter } checked: row.picked; focused: row.activeFocus; done: !row.change }
+                IconBox { id: pic2; anchors { left: tick.right; leftMargin: 14; verticalCenter: parent.verticalCenter } icon: row.icon_; size: 34; lit: row.change }
                 Column {
                     id: words
                     anchors { left: pic2.right; leftMargin: 14; right: power.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
@@ -141,7 +171,7 @@ Item {
                             required property int index
                             anchors.bottom: parent.bottom
                             width: 6; height: 8 + index * 5; radius: 2
-                            color: index < row.gain ? (row.heavy ? Theme.ok : Theme.faint) : Theme.alpha(Theme.lineHi, 0.5)
+                            color: index < row.gain ? (row.change ? row.tone : Theme.faint) : Theme.alpha(Theme.lineHi, 0.5)
                         }
                     }
                 }
@@ -151,11 +181,11 @@ Item {
                     width: 176
                     spacing: 7
                     layoutDirection: Qt.RightToLeft
-                    Chip { visible: row.heavy; anchors.verticalCenter: parent.verticalCenter; text: row.goal; tone: Theme.ok }
-                    Icon { visible: row.heavy; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right"; size: 14; color: Theme.faint }
-                    Chip { anchors.verticalCenter: parent.verticalCenter; text: row.now; tone: row.heavy ? Theme.warn : Theme.dim; icon: row.heavy ? "" : "check" }
+                    Chip { visible: row.change; anchors.verticalCenter: parent.verticalCenter; text: row.goal; tone: row.tone }
+                    Icon { visible: row.change; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right"; size: 14; color: Theme.faint }
+                    Chip { anchors.verticalCenter: parent.verticalCenter; text: row.now; tone: row.change && row.lighter ? Theme.warn : Theme.dim; icon: row.change ? "" : "check" }
                 }
-                MouseArea { anchors.fill: parent; enabled: row.heavy; cursorShape: Qt.PointingHandCursor; onClicked: Profiles.toggle(row.key) }
+                MouseArea { anchors.fill: parent; enabled: row.change; cursorShape: Qt.PointingHandCursor; onClicked: Profiles.toggle(row.key) }
             }
         }
         Empty {
@@ -163,7 +193,7 @@ Item {
             anchors.centerIn: parent
             icon: page.card.running ? "gamepad-2" : "folder-search"
             title: page.card.running ? Tr.s.pf_running : Tr.s.pf_missing
-            text: !page.card.running ? Tr.s.pf_missing_text : (page.card.key === "gta5" ? Tr.s.pf_running_gta5_text : Tr.s.pf_running_text)
+            text: !page.card.running ? Tr.s.pf_missing_text : (page.card.key === "gta5" ? Tr.s.pf_running_gta5_text : Tr.s.pf_running_text) + (page.card.who ? "\n\n" + Tr.f("pf_open", { who: page.card.who }) : "")
         }
     }
 }

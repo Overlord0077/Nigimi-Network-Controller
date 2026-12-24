@@ -22,7 +22,7 @@ def app_dir() -> Path:
 
 
 def bin_dir() -> Path:
-    """Помощники рядом с программой: WinDivert, PresentMon, VB-CABLE и наш nigimi_voice."""
+    """Помощники рядом с программой: WinDivert, PresentMon, VB-CABLE и наши nigimi_voice и nigimi_bench."""
     override = os.environ.get("NIGIMI_BIN")
     if override:
         return Path(override)

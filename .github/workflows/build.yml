@@ -39,7 +39,7 @@ jobs:
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: python tools/fetch_bin.py
-      - run: python tools/build_voice.py
+      - run: python tools/build_native.py
       - name: Экран как у людей
         # у сервера он 1024×768, полоска и окно на нём сжимаются
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
@@ -95,7 +95,7 @@ jobs:
           pip install -r requirements.txt
           pip install --no-binary pyinstaller pyinstaller==6.21.0
       - run: python tools/fetch_bin.py
-      - run: python tools/build_voice.py
+      - run: python tools/build_native.py
       - run: python tools/make_icon.py build
       - name: Программа
         run: pyinstaller packaging/nigimi.spec --noconfirm --log-level WARN

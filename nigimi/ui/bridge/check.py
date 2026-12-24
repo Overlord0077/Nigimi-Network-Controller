@@ -56,8 +56,8 @@ class Check(QObject):
         self.changed.emit()
         now = self._game.current
         context = checkup.Context(
-            playing=now[1].rpartition("\\")[0] if now else "", gpu_temp=self._stats.gpuTemp, vram=self._stats.gpuTotal,
-            hertz=self._stats.hertz, library=tuple(self._game.library))
+            playing=now[1].rpartition("\\")[0] if now else "", gpu_temp=self._stats.gpuTemp,
+            iron=self._profiles.iron(), library=tuple(self._game.library))
 
         def progress(share: float) -> None:
             self._jobs.ui(lambda: self._step(share))
