@@ -30,6 +30,13 @@ STRANGE = {"node_modules", "site-packages", "steamapps", "steamlibrary", "epic g
            "xboxgames", "windowsapps", "appdata", "$recycle.bin", "__pycache__"}
 TOOLS = {"lib", "include", "share"}  # рядом с bin это набор инструментов: тысячи папок и ни одной песни
 PROJECT = {"assets", "projectsettings"}  # проект Unity: внутри сотни чужих щелчков и шагов
+# по этим файлам и папкам видно, что рядом игра, программа или чужой код, а не музыка человека
+GAME_FILES = {".bsp", ".mdl", ".wad", ".vpk", ".gma", ".vtf", ".vmt", ".spr", ".pak", ".pck", ".rpf", ".ytd", ".awc", ".bnk",
+              ".fsb", ".uasset", ".umap", ".unity", ".prefab", ".rpgmvp", ".rpyc", ".jar", ".asar", ".dll", ".sln", ".csproj"}
+CODE_FILES = {"package.json", "pyproject.toml", "requirements.txt", "composer.json", "cargo.toml", "go.mod", "project.godot"}
+ENGINES = {"cstrike", "valve", "czero", "hl2", "csgo", "garrysmod", "left4dead2", "steamapps", ".git", ".svn"}
+SOUNDS = {"sound", "sounds", "audio", "sfx"}
+PARTS = {"models", "textures", "sprites", "maps", "materials", "shaders", "gfx", "levels", "meshes"}  # с чем в играх лежат звуки
 HIDDEN = 0x2 | 0x4  # скрытое или системное
 DISK_TURN = 22  # ThreadIoPriority: очередь потока к диску. 0: после всех, 2: обычная
 
@@ -107,6 +114,59 @@ def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Cal
             waiting += reversed(inside)
 
 
+class Judge:
+    """Чей это звук: человека или игры, программы и чужого проекта. Смотрит на соседние файлы, ничего не меняет."""
+
+    def __init__(self, own: Iterable[str], trusted: Iterable[str]) -> None:
+        self._trusted = {_plain(folder) for folder in trusted}  # эти папки человек добавил сам
+        self._tops = set(self._trusted)  # выше своих папок не смотрим: там весь компьютер
+        for folder in map(_plain, own):
+            while folder not in self._tops:
+                self._tops.add(folder)
+                folder = os.path.dirname(folder)
+        self._seen: dict[str, bool | None] = {}
+
+    def owner(self, path: str) -> str | None:
+        """Папка игры, которой принадлежит звук. Пусто: звук свой. None: сейчас не посмотреть, например вынули флешку."""
+        found, folder = "", os.path.dirname(path)
+        if self._foreign(folder) is None:
+            return None
+        while (plain := _plain(folder)) not in self._tops and os.path.dirname(folder) != folder:
+            if self._foreign(folder):
+                found = folder
+            folder = os.path.dirname(folder)
+        return "" if plain in self._trusted else found
+
+    def _foreign(self, folder: str) -> bool | None:
+        plain = _plain(folder)
+        if plain not in self._seen:
+            self._seen[plain] = self._look(folder)
+        return self._seen[plain]
+
+    @staticmethod
+    def _look(folder: str) -> bool | None:
+        if not winapi.may_open(os.path.join(folder, "")):
+            return True  # папка игры, которая сейчас запущена
+        inside, endings, names = set(), set(), set()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    name = entry.name.lower()
+                    if entry.is_dir(follow_symlinks=False):
+                        inside.add(name)
+                    else:
+                        names.add(name)
+                        endings.add(os.path.splitext(name)[1])
+        except OSError:
+            return None
+        return bool(endings & GAME_FILES or names & CODE_FILES or inside & ENGINES or PROJECT <= inside
+                    or ("bin" in inside and inside & TOOLS) or (inside & SOUNDS and len(inside & PARTS) > 1))
+
+
+def _plain(folder: str) -> str:
+    return os.path.normpath(folder).lower()
+
+
 def other_places(games: Iterable[str], known: Iterable[str]) -> tuple[list[str], list[str]]:
     """Остальные диски: что обойти и что пропустить. Папки игр, Windows и программ не открываем."""
     letters = [f"{drive.letter}:\\" for drive in files.drives()]
@@ -123,13 +183,21 @@ class Scout:
         self._shelf, self._measure = shelf, measure
         self._stopped: Callable[[], bool] = lambda: False
         self._told: Callable[[str], None] = lambda _place: None
+        self._judge = Judge((), ())
         self.fresh = 0
+
+    def sort_out(self) -> None:
+        """Делит звуки на свои и чужие. Новые потом делятся сразу, как только нашлись."""
+        self._judge = Judge(own_folders(), self._shelf.folders)
+        self._shelf.sort_out(self._judge.owner)
 
     def run(self, games: Iterable[str], everywhere: bool, stopped: Callable[[], bool], told: Callable[[str], None]) -> bool:
         """True, если успели обойти всё, что просили."""
         self._stopped, self._told, self.fresh = stopped, told, 0
         with _in_background():
             gone = self._shelf.tidy()
+            self.sort_out()
+            told("")
             for path in soundpad():
                 if stopped():
                     break
@@ -162,7 +230,7 @@ class Scout:
             if type(exc).__name__ == "NoCodecs":
                 raise
             length = 0.0
-        if self._shelf.add(found, length):
+        if self._shelf.add(found, length, self._judge.owner(found.path) or ""):
             self.fresh += 1
             self._told("")
 

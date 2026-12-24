@@ -8,10 +8,15 @@ Item {
         id: head
         title: Tr.s.nav_settings
         text: Tr.s.set_text
-        tabs: [{ key: "main", icon: "settings", text: Tr.s.set_tab_main }, { key: "mini", icon: "picture-in-picture-2", text: Tr.s.mini },
+        tabs: [{ key: "main", icon: "settings", text: Tr.s.set_tab_main }, { key: "look", icon: "palette", text: Tr.s.set_tab_look }, { key: "mini", icon: "picture-in-picture-2", text: Tr.s.mini },
                { key: "keys", icon: "keyboard", text: Tr.s.set_tab_keys }]
         tab: App.settingsTab
         onPicked: (key) => App.settingsTab = key
+    }
+    Loader {  // живые карточки рисуются, только пока на них смотрят
+        active: App.settingsTab === "look"
+        anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: -8; bottom: parent.bottom; leftMargin: -20; rightMargin: -20 }
+        sourceComponent: LookSettings {}
     }
     MiniSettings {
         visible: App.settingsTab === "mini"
@@ -28,27 +33,6 @@ Item {
         pad: 20
         spacing: page.gap
 
-        Item {
-            width: parent.width
-            height: 104
-            Row {
-                id: themes
-                anchors.left: parent.left
-                spacing: 12
-                readonly property real cell: (parent.width - spacing * 4) / 5
-                Repeater {
-                    model: ["arcane", "tomb", "sakura", "emerald", "crimson"]
-                    ThemeCard {
-                        required property string modelData
-                        width: themes.cell
-                        key: modelData
-                        title: Tr.s["theme_" + modelData]
-                        selected: Theme.name === modelData
-                        onClicked: Settings.set("theme", modelData)
-                    }
-                }
-            }
-        }
         Row {
             width: parent.width
             spacing: page.gap
@@ -118,8 +102,6 @@ Item {
                                 currentIndex: { for (var i = 0; i < Lang.languages.length; i++) if (Lang.languages[i].key === Lang.code) return i; return 0 }
                                 onActivated: (i) => Settings.set("language", Lang.languages[i].key)
                             } }
-                        OptionRow { icon: "sparkles"; title: Tr.s.set_motion; text: Tr.s.set_motion_text
-                            NeonSwitch { checked: Settings.animations; label: Tr.s.set_motion; onToggled: (v) => Settings.set("animations", v) } }
                         OptionRow { icon: "picture-in-picture-2"; title: Tr.s.mini; text: Tr.s.set_mini_text
                             NeonSwitch { checked: Settings.miniVisible; label: Tr.s.mini; onToggled: App.toggleMini() } }
                         OptionRow { icon: "activity"; title: Tr.s.set_box; text: Tr.s.set_box_text; divider: false

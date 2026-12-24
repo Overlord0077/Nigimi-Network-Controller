@@ -39,7 +39,7 @@ def test_built_names_exist(monkeypatch):
     from nigimi.net import adapter, dns, route
     from nigimi.system import blackbox, cleanup, profiles, tools, tweaks
     from nigimi.system.gamemode import GameMode
-    from nigimi.ui.bridge import app, check, overlay
+    from nigimi.ui.bridge import app, check, overlay, sounds
     from nigimi.ui.bridge import profiles as words
 
     monkeypatch.setattr(cleanup.games, "steam_root", lambda: "")
@@ -51,7 +51,10 @@ def test_built_names_exist(monkeypatch):
     wanted += [f"dns_{s.key}_text" for s in dns.SERVERS] + ["dns_auto_text"]
     wanted += [f"step_{s}{tail}" for s in GameMode.STEPS for tail in ("", "_text")]
     wanted += [f"bench_{v}" for v in ("better", "worse", "same", "none")]
-    wanted += [f"theme_{t}" for t in ("arcane", "tomb", "sakura", "emerald", "crimson")]
+    looks = (ROOT / "ui/qml/components/Theme.qml").read_text(encoding="utf-8")
+    for kind, names in (("theme", "names"), ("back", "backdrops")):
+        wanted += [f"{kind}_{name}" for name in re.findall(r'"(\w+)"', re.search(rf"var {names}: \[(.+)\]", looks)[1])]
+    wanted += [f"snd_sort_{way}" for way in sounds.SORTS]
     wanted += [f"src_{s}" for s in ("steam", "epic", "gog", "riot", "custom", "known")]
     wanted += [f"nav_{page}" for page in app.PAGES]
     wanted += [f"game_{part}_{tab}" for part in ("tab", "text") for tab in ("mode", "lag", "lists")]
@@ -118,7 +121,7 @@ def test_given_values_match_the_text():
 def test_nothing_is_forgotten():
     """Лишних строк, которые никто не показывает, быть не должно."""
     code = "\n".join(p.read_text(encoding="utf-8") for ext in ("*.qml", "*.py") for p in ROOT.rglob(ext))
-    built = ("tw_", "group_", "tool_", "clean_", "dns_", "step_", "bench_", "theme_", "src_", "nav_", "tray_", "key_",
-             "lag_", "link_", "strip_", "spot_", "chk_", "pf_", "lv_", "files_", "game_t")
+    built = ("tw_", "group_", "tool_", "clean_", "dns_", "step_", "bench_", "theme_", "back_", "src_", "nav_", "tray_", "key_",
+             "lag_", "link_", "strip_", "spot_", "chk_", "pf_", "lv_", "files_", "game_t", "snd_sort_")
     lost = [key for key in RU if key not in code and not key.startswith(built)]
     assert lost == []

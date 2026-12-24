@@ -60,6 +60,7 @@ class Settings(QObject):
     theme = _option(str, "theme", changed)
     language = _option(str, "language", changed)
     animations = _option(bool, "animations", changed)
+    backdrop = _option(str, "backdrop", changed)
     stealth = _option(bool, "stealth", changed)
     startHidden = _option(bool, "start_hidden", changed)
     autostart = _option(bool, "autostart", changed)

@@ -50,7 +50,7 @@ Item {
                 width: parent.width
                 spacing: 12
                 Repeater {
-                    model: ["arcane", "tomb", "sakura", "emerald", "crimson"]
+                    model: Theme.names.slice(0, 5)
                     ThemeCard {
                         required property string modelData
                         width: (themes.width - 48) / 5

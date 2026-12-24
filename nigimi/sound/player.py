@@ -250,7 +250,7 @@ class Player:
             return
         self._fill()
         if self._ended and not any(voice.queued() for voice in self._voices.values()):
-            self._finish()
+            self._finish(ended=True)
             return
         at = self._position()
         if at != self._moved[0]:
@@ -278,11 +278,12 @@ class Player:
         self._told({"path": self._path, "at": min(self._position(), length or 1e9), "length": length,
                     "paused": self._paused, "playing": True})
 
-    def _finish(self, error: Exception | None = None, silent: bool = False) -> None:
+    def _finish(self, error: Exception | None = None, silent: bool = False, ended: bool = False) -> None:
+        """ended: запись доиграла сама, её никто не останавливал."""
         path = self._path
         self._forget()
         if path and not silent:
-            self._told({"path": path, "playing": False, "error": error})
+            self._told({"path": path, "playing": False, "error": error, "ended": ended})
 
     def _forget(self) -> None:
         self._mute()

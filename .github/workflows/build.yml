@@ -108,7 +108,7 @@ jobs:
           NIGIMI_DATA: ${{ runner.temp }}\Папка с пробелом
         run: |
           $p = Start-Process dist/Nigimi/Nigimi.exe -ArgumentList '--selftest', "$PWD\out" -PassThru
-          if (-not $p.WaitForExit(180000)) { $p.Kill(); Write-Host "не дождалась" }
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "не дождалась" }
           if (Test-Path out/result.json) { Get-Content out/result.json -Encoding utf8 }
           Get-ChildItem "$env:NIGIMI_DATA" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { "--- $($_.Name)"; Get-Content $_ -Encoding utf8 -Tail 60 }
           exit $p.ExitCode

@@ -6,14 +6,22 @@ QtObject {
     id: t
     property string name: typeof Settings !== "undefined" ? Settings.theme : "arcane"
     property bool motion: typeof Settings !== "undefined" ? Settings.animations : true
+    property string backdrop: typeof Settings !== "undefined" ? Settings.backdrop : "aurora"
 
     readonly property var palettes: ({
         "arcane":  { a: "#1fe0ff", b: "#8b5cff", bg: "#06070d" },
         "tomb":    { a: "#ffc24a", b: "#9a4dff", bg: "#08070c" },
         "sakura":  { a: "#ff7ac8", b: "#a98bff", bg: "#0a070c" },
         "emerald": { a: "#2bffa6", b: "#17b8ff", bg: "#050a0b" },
-        "crimson": { a: "#ff4458", b: "#ff8a3d", bg: "#0b0607" }
+        "crimson": { a: "#ff4458", b: "#ff8a3d", bg: "#0b0607" },
+        "frost":   { a: "#9be7ff", b: "#4f8dff", bg: "#05080e" },
+        "sunset":  { a: "#ff9a5c", b: "#e14bff", bg: "#0b060b" },
+        "toxic":   { a: "#c6ff3d", b: "#1fd98a", bg: "#070a05" },
+        "abyss":   { a: "#4c7dff", b: "#12e0c8", bg: "#04070e" },
+        "pearl":   { a: "#eef1ff", b: "#9aa6d6", bg: "#08090d" }
     })
+    readonly property var names: ["arcane", "tomb", "sakura", "emerald", "crimson", "frost", "sunset", "toxic", "abyss", "pearl"]
+    readonly property var backdrops: ["aurora", "stars", "rain", "petals", "embers", "grid", "waves", "runes"]
     readonly property var p: palettes[name] !== undefined ? palettes[name] : palettes["arcane"]
 
     readonly property color accent: p.a

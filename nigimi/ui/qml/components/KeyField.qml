@@ -44,7 +44,7 @@ FocusScope {
         sweep: root.recording ? 1 : 0
     }
     Row {
-        anchors.centerIn: parent
+        anchors { centerIn: parent; horizontalCenterOffset: -clear.width / 2 }
         spacing: 6
         LayoutMirroring.enabled: false
         visible: !root.recording && root.value !== ""
@@ -70,5 +70,17 @@ FocusScope {
         color: root.recording ? Theme.accent : Theme.faint
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.forceActiveFocus(); root.recording = !root.recording } }
-    Tip { text: root.error !== "" ? root.error : Tr.s.key_tip; shown: area.containsMouse && !root.recording }
+    Item {
+        id: clear
+        visible: !root.recording && root.value !== ""
+        anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+        width: visible ? 28 : 0
+        Accessible.role: Accessible.Button
+        Accessible.name: Tr.s.key_clear
+        Accessible.onPressAction: root.picked("")
+        Icon { anchors.centerIn: parent; name: "x"; size: 14; weight: 2.2; color: wipe.containsMouse ? Theme.mute : Theme.faint }
+        MouseArea { id: wipe; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.picked("") }
+        Tip { text: Tr.s.key_clear; shown: wipe.containsMouse }
+    }
+    Tip { text: root.error !== "" ? root.error : Tr.s.key_tip; shown: area.containsMouse && !wipe.containsMouse && !root.recording }
 }

@@ -528,6 +528,21 @@ def pressed(code):
     return bool(winapi.user32.GetAsyncKeyState(code) & 0x8000)
 
 
+def click(window, combo):
+    """Щёлкает по крестику в поле, где стоит это сочетание."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    def inside(item):
+        yield item
+        for child in item.childItems():
+            yield from inside(child)
+
+    field = next(one for one in inside(window.contentItem()) if one.property("recording") is False and one.property("value") == combo)
+    spot = field.mapToScene(field.boundingRect().topRight()).toPoint() + QPoint(-14, int(field.height() / 2))
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot)
+
+
 def test_whole_program(desk, mic, tmp_path, report):
     from PySide6.QtGui import QGuiApplication
 
@@ -549,6 +564,10 @@ def test_whole_program(desk, mic, tmp_path, report):
     report(f"повторный поиск: {desk.wait(lambda: not sounds.scanning, 240):.0f} с, звуков {sounds.known}")
     mine = {library.title(one.path): one.key for one in sounds._shelf.all() if one.path.startswith(str(folder))}
     assert sorted(mine) == ["Барабан", "Гудок", "Звонок"]
+    needed = [one for one in sounds._shelf.all() if sounds._shelf.needed(one)]
+    report(f"нужных {len(needed)}, лишних {sounds.known - len(needed)}: {[row['path'] for row in sounds.groups if not row['wanted']][:12]}")
+    sounds.openFolder(sounds._shelf.get(mine["Гудок"]).group)
+    assert len(sounds.rows.rows()) == 3 and sounds.folder == "Мои звуки"
     desk.shot(program.window, "sounds-new")
     page.setup()
     took = desk.wait(lambda: page.state == "on" and page.linked and not page.busy, 90)
@@ -561,6 +580,28 @@ def test_whole_program(desk, mic, tmp_path, report):
     sounds.star(mine["Гудок"])
     sounds.setKey(mine["Барабан"], "F9")
     desk.shot(program.window, "sounds-list")
+
+    # крестик у клавиши: настоящий щелчок мышью
+    click(program.window, "F9")
+    desk.wait(lambda: mine["Барабан"] not in sounds._shelf.keys, 3)
+    sounds.setKey(mine["Барабан"], "F9")
+
+    # по очереди, потом один и тот же
+    sounds.setSort("name")
+    sounds.setRepeat("list")
+    sounds.play(mine["Барабан"])
+    desk.wait(lambda: sounds.current == mine["Гудок"] and sounds.at > 0.2, 9)
+    assert strength(hear(wire.exit, 0.4, skip=0.1), 620) > 0.05
+    sounds.setRepeat("one")
+    desk.wait(lambda: sounds.at > 3, 6)
+    report(f"повтор начался через {desk.wait(lambda: 0 < sounds.at < 1, 4):.2f} с")
+    assert sounds.current == mine["Гудок"] and strength(hear(wire.exit, 0.4, skip=0.1), 620) > 0.05
+    sounds.setRepeat("list")
+    sounds.next()
+    desk.wait(lambda: sounds.current == mine["Звонок"] and sounds.at > 0.2, 3)
+    sounds.stop()
+    desk.wait(lambda: not sounds.current, 3)
+    desk.shot(program.window, "sounds-order")
     program.app.open("sounds", "setup")
     desk.shot(program.window, "sounds-setup")
 

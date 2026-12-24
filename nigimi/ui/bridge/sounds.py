@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import random
+import re
 import subprocess
 import threading
 import time
@@ -23,11 +25,21 @@ from .base import Jobs
 
 LOG = log.get("sounds")
 SHOWN = 300  # длиннее список никто не листает: дальше ищут по имени
-VIEWS = ("all", "stars", "short", "music")
+VIEWS = ("mine", "all", "stars", "short", "music", "extra")
+SORTS = ("new", "name", "latin", "length", "size")
+REPEATS = ("off", "one", "list", "mix")  # один раз, повтор, по очереди, вперемешку
+AGAIN = 3.0  # позже этого «назад» возвращает к началу записи, а не к прошлой
+FAILS = 3  # столько записей подряд не открылось: дальше не листаем
 TALK_LEAD = 0.15  # рацию зажимаем чуть раньше звука, иначе пропадёт его начало
 RESCAN = 1800  # чаще раза в полчаса сама не ищет
 MENU, MENU_TIME = 9, 7000  # строк на листе столько, сколько цифр. Меню закрывается само
 BLUE, YELLOW = "#1fe0ff", "#ffc24b"
+
+
+def alphabet(name: str) -> list[tuple[int, int, str]]:
+    """Порядок как у человека: «Трек 2» раньше, чем «Трек 10», а «ё» сразу за «е»."""
+    parts = re.split(r"(\d+)", name.casefold().replace("ё", "е\uffff"))
+    return [(0, int(part), "") if part.isdecimal() else (1, 0, part) for part in parts if part]
 
 
 def measure(path: str) -> float:
@@ -54,10 +66,20 @@ class Sounds(QObject):
         self._talk = keys.Talk()
         self._player: Player | None = None
         self._rows = DictListModel({"key": "", "name": "", "where": "", "length": 0.0, "star": False, "combo": "",
-                                    "wrong": ""}, "key", self)
-        self._view, self._search, self._total = "all", "", 0
+                                    "wrong": "", "bytes": 0.0}, "key", self)
+        self._view = config["sound_view"] if config["sound_view"] in VIEWS else "mine"
+        self._sort = config["sound_sort"] if config["sound_sort"] in SORTS else "new"
+        self._repeat = config["sound_repeat"] if config["sound_repeat"] in REPEATS else "off"
+        self._back = config["sound_back"]
+        self._search, self._total = "", 0
+        self._folder = ""  # смотрим только одну папку
+        self._found: list[str] = []  # весь список по порядку, а не только то, что поместилось на экран
+        self._queue: list[str] = []  # что играть дальше
+        self._bag: list[str] = []  # вперемешку: что ещё не играло
+        self._past: list[str] = []
+        self._fails, self._last = 0, ""
         self._wrong: dict[str, str] = {}
-        self._scanning, self._place, self._scanned = False, "", 0.0
+        self._scanning, self._place, self._scanned, self._sorted_out = False, "", 0.0, False
         self._stop_scan = threading.Event()
         self._now: dict = {}
         self._menu = -1  # какой лист меню открыт, -1: закрыто
@@ -92,27 +114,89 @@ class Sounds(QObject):
         stars = self._shelf.stars
         return (0, stars.index(one.key), 0) if one.key in stars else (1, 0, -one.changed)
 
+    def _sorted(self, sounds: list[Sound]) -> list[Sound]:
+        """В порядке, который выбрал человек."""
+        way, back = self._sort, self._back
+        if way in ("name", "latin"):
+            names = {one.key: library.title(one.path) for one in sounds}
+            rows = sorted(sounds, key=lambda one: alphabet(names[one.key]), reverse=back)
+            # сначала свои буквы или сначала английские, а внутри каждой половины по алфавиту
+            return sorted(rows, key=lambda one: names[one.key][:1].isascii() != (way == "latin"))
+        if way in ("length", "size"):
+            return sorted(sounds, key=lambda one: one.length if way == "length" else -one.size, reverse=back)
+        rows = sorted(sounds, key=lambda one: -one.changed, reverse=back)
+        stars = [one for one in rows if one.key in self._shelf.stars]
+        return sorted(stars, key=self._order) + [one for one in rows if one.key not in self._shelf.stars]
+
     def _fits(self, one: Sound, words: list[str]) -> bool:
-        if self._view == "stars" and one.key not in self._shelf.stars:
+        if not all(word in one.key for word in words):
             return False
-        if self._view in ("short", "music") and one.short != (self._view == "short"):
+        if self._folder:
+            return one.group == self._folder
+        if self._view == "all":
+            return True
+        if self._view == "stars":
+            return one.key in self._shelf.stars
+        if self._shelf.needed(one) == (self._view == "extra"):
             return False
-        return all(word in one.key for word in words)
+        return self._view not in ("short", "music") or one.short == (self._view == "short")
 
     def _fill(self) -> None:
         words = self._search.lower().split()
-        found = sorted((one for one in self._shelf.all() if self._fits(one, words)), key=self._order)
-        self._total = len(found)
+        found = self._sorted([one for one in self._shelf.all() if self._fits(one, words)])
+        self._total, self._found = len(found), [one.key for one in found]
+        if self._now.get("key") in self._found:
+            self._queue = self._found  # порядок сменили, пока играет: дальше идём уже по новому
         self._rows.reset([{"key": one.key, "name": library.title(one.path), "where": Path(one.path).parent.name,
                            "length": one.length, "star": one.key in self._shelf.stars,
-                           "combo": self._shelf.keys.get(one.key, ""), "wrong": self._wrong.get(one.key, "")}
+                           "combo": self._shelf.keys.get(one.key, ""), "wrong": self._wrong.get(one.key, ""),
+                           "bytes": float(one.size)}
                           for one in found[:SHOWN]])
         self.listed.emit()
 
     @Slot(str)
     def setView(self, view: str) -> None:
-        self._view = view if view in VIEWS else "all"
+        self._view, self._folder = view if view in VIEWS else "mine", ""
+        self._config["sound_view"] = self._view
         self._fill()
+
+    @Slot(str)
+    def setSort(self, way: str) -> None:
+        """Новый порядок начинается со своего обычного конца, иначе «по названию» могло бы пойти от Я к А."""
+        self._sort, self._back = way if way in SORTS else "new", False
+        self._config["sound_sort"], self._config["sound_back"] = self._sort, False
+        self._fill()
+
+    @Slot()
+    def flip(self) -> None:
+        self._back = not self._back
+        self._config["sound_back"] = self._back
+        self._fill()
+
+    @Slot(str)
+    def openFolder(self, group: str) -> None:
+        """Показывает одну папку. Пусто: снова всё."""
+        self._folder = group
+        self._fill()
+
+    @Slot(str, bool)
+    def want(self, group: str, on: bool) -> None:
+        self._shelf.want(group, on)
+        self._fill()
+        self.menuChanged.emit()
+
+    def _groups(self) -> list[dict]:
+        """Папки, откуда звуки: сначала нужные, в каждой половине с большими впереди."""
+        groups: dict[str, dict] = {}
+        for one in self._shelf.all():
+            row = groups.get(one.group)
+            if row is None:
+                path = one.owner or one.folder
+                row = groups[one.group] = {"key": one.group, "path": path, "count": 0, "game": bool(one.owner),
+                                           "name": re.split(r"[\\/]", path.rstrip("\\/"))[-1] or path,
+                                           "wanted": self._shelf.choice.get(one.group, not one.owner)}
+            row["count"] += 1
+        return sorted(groups.values(), key=lambda row: (not row["wanted"], -row["count"], row["name"].lower()))
 
     @Slot(str)
     def search(self, text: str) -> None:
@@ -134,7 +218,11 @@ class Sounds(QObject):
         if self._game.current:  # во время игры диск нужен ей
             if loud:
                 self.toast.emit("info", tr("files_in_game"))
+            elif not self._sorted_out:  # разложить уже найденное недолго
+                self._sorted_out = True
+                self._jobs.run(self._scout.sort_out, lambda _done: self._fill())
             return
+        self._sorted_out = True
         self._stop_scan.clear()
         self._scanning, self._place = True, ""
         self.listed.emit()
@@ -190,7 +278,7 @@ class Sounds(QObject):
             for path in picked:
                 found = library.single(path)
                 try:
-                    good += bool(found and self._shelf.add(found, measure(path)))
+                    good += bool(found and self._shelf.add(found, measure(path), picked=True))
                 except NoCodecs:
                     raise
                 except OSError:
@@ -269,6 +357,10 @@ class Sounds(QObject):
 
     @Slot(str)
     def play(self, key: str) -> None:
+        self._start(key)
+
+    def _start(self, key: str, lone: bool = False) -> None:
+        """lone: этот звук играет один раз, что бы ни было выбрано в проигрывателе."""
         one = self._shelf.get(key)
         if one is None:
             return
@@ -278,7 +370,14 @@ class Sounds(QObject):
         self._let_go.stop()
         if radio := self._radio:
             self._talk.press(radio)
-        self._now = {"key": key, "name": library.title(one.path), "at": 0.0, "length": one.length, "paused": False}
+        self._now = {"key": key, "name": library.title(one.path), "at": 0.0, "length": one.length, "paused": False,
+                     "lone": lone}
+        self._last = key
+        self._bag = [other for other in self._bag if other != key]
+        if key in self._found:
+            self._queue = self._found
+        elif key not in self._queue:  # включили клавишей то, чего сейчас нет в списке
+            self._queue = [each.key for each in self._sorted([each for each in self._shelf.all() if self._shelf.needed(each)])]
         self._ready_player().play(one.path, one.gain if self._config["sound_even"] else 1.0, TALK_LEAD if radio else 0.0)
         self._moved()
 
@@ -288,20 +387,84 @@ class Sounds(QObject):
         self.toggle() if self._now.get("key") == key else self.play(key)
 
     def shoot(self, key: str) -> None:
-        """Горячая клавиша. Короткий звук запускает заново, музыку вторым нажатием останавливает."""
+        """Горячая клавиша. Короткий звук запускает заново и играет один раз, музыку вторым нажатием останавливает."""
         one = self._shelf.get(key)
         if one is None:
             return
         if self._now.get("key") == key and not one.short:
             self.stop()
             return
-        self.play(key)
+        self._start(key, lone=one.short)
         if self._now.get("key") == key:
             self.say.emit("music", self._now["name"], BLUE)
 
+    # --- что играть дальше ----------------------------------------------------------------------------
+
+    @Slot(str)
+    def setRepeat(self, way: str) -> None:
+        self._repeat = way if way in REPEATS else "off"
+        self._config["sound_repeat"], self._bag = self._repeat, []
+        if self._now:
+            self._now["lone"] = False  # выбрали, пока играет: значит, это и про него
+        self.changed.emit()
+
+    def _beside(self, step: int) -> str:
+        """Соседний звук в очереди, по кругу. Те, чьих файлов уже нет, пропускаем."""
+        queue, now = self._queue, self._now.get("key", self._last)
+        if self._repeat == "mix" and step > 0:
+            members = set(queue)
+            for _ in range(2):  # все сыграли: тасуем заново
+                while self._bag:
+                    if (key := self._bag.pop()) in members and key != now and self._alive(key):
+                        return key
+                self._bag = [key for key in queue if key != now]
+                random.shuffle(self._bag)
+            return now if self._alive(now) else ""
+        at = queue.index(now) if now in queue else -1 if step > 0 else 0
+        for n in range(1, len(queue) + 1):
+            if self._alive(key := queue[(at + n * step) % len(queue)]):
+                return key
+        return ""
+
+    def _alive(self, key: str) -> bool:
+        one = self._shelf.get(key)
+        return one is not None and key not in self._shelf.hidden and os.path.exists(one.path)
+
+    def _after(self, failed: bool) -> str:
+        """Что включить, когда звук доиграл. Пусто: ничего."""
+        self._fails = self._fails + 1 if failed else 0
+        if self._now["lone"] or self._repeat == "off" or self._fails >= FAILS:
+            return ""
+        if self._repeat == "one":
+            return "" if failed else self._now["key"]
+        return self._beside(1)
+
+    @Slot()
+    def next(self) -> None:
+        if key := self._beside(1):
+            self._remember()
+            self._start(key)
+
+    @Slot()
+    def previous(self) -> None:
+        if self._now.get("at", 0.0) > AGAIN:
+            self.seek(0.0)
+            return
+        while self._repeat == "mix" and self._past:
+            if self._alive(key := self._past.pop()):
+                self._start(key)
+                return
+        if key := self._beside(-1):
+            self._start(key)
+
+    def _remember(self) -> None:
+        self._past = [*self._past[-99:], self._now.get("key", self._last)]
+
     @Slot()
     def toggle(self) -> None:
-        if not self._now:
+        if not self._now:  # ничего не играет: включаем последнее, а если его не было, первое в списке
+            if key := self._last if self._alive(self._last) else next(iter(self._found), ""):
+                self._start(key)
             return
         self._now["paused"] = paused = not self._now["paused"]
         if paused:
@@ -335,10 +498,17 @@ class Sounds(QObject):
         if state["playing"]:
             self._now.update(at=state["at"], length=state["length"] or one.length, paused=state["paused"])
         else:
-            self._now = {}
-            self._let_go.start()
             if error := state["error"]:
                 self.toast.emit("bad", tr("snd_fail", name=library.title(one.path), error=explain(error)))
+            key = self._after(bool(error)) if error or state["ended"] else ""
+            if key and key != self._now["key"]:
+                self._remember()
+            self._now = {}
+            if key:
+                self._start(key)
+                if self._now:
+                    return
+            self._let_go.start()
         self._moved()
 
     def _moved(self) -> None:
@@ -434,7 +604,7 @@ class Sounds(QObject):
         """В меню избранное, а пока его нет, короткие звуки: новые сверху."""
         sounds = self._shelf.all()
         stars = [one for one in sounds if one.key in self._shelf.stars]
-        return sorted(stars or [one for one in sounds if one.short], key=self._order)
+        return sorted(stars or [one for one in sounds if one.short and self._shelf.needed(one)], key=self._order)
 
     @Slot()
     def openMenu(self) -> None:
@@ -487,7 +657,12 @@ class Sounds(QObject):
             self._player.close()
 
     rows = Property(QObject, lambda self: self._rows, constant=True)
-    view = Property(str, lambda self: self._view, notify=listed)
+    view = Property(str, lambda self: "" if self._folder else self._view, notify=listed)
+    sort = Property(str, lambda self: self._sort, notify=listed)
+    back = Property(bool, lambda self: self._back, notify=listed)
+    groups = Property("QVariantList", _groups, notify=listed)
+    folder = Property(str, lambda self: next((row["name"] for row in self._groups() if row["key"] == self._folder), ""), notify=listed)
+    repeat = Property(str, lambda self: self._repeat, notify=changed)
     total = Property(int, lambda self: self._total, notify=listed)
     shown = Property(int, lambda self: min(self._total, SHOWN), notify=listed)
     known = Property(int, lambda self: len(self._shelf.all()), notify=listed)

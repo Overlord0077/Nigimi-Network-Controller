@@ -8,7 +8,7 @@ Item {
     readonly property bool live: Window.window !== null && Window.window.visible && Window.window.visibility !== Window.Minimized
     onLiveChanged: Sounds.look(live)
     Component.onCompleted: Sounds.look(live)
-    Component.onDestruction: { Sounds.look(false); Sounds.search("") }
+    Component.onDestruction: Sounds.look(false)
     readonly property bool made: Mic.state === "on" || Mic.state === "off"
     readonly property bool fine: Mic.state === "on" && Mic.linked
 

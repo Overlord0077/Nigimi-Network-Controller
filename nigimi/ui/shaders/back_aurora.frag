@@ -12,6 +12,7 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorA;
     vec4 colorB;
     vec4 base;
+    float corner;
 };
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -61,5 +62,7 @@ void main() {
     c *= 1.0 - dot(v, v) * 0.55;
     // дизеринг, чтобы на тёмном не было ступенек
     c += (hash(uv + fract(time)) - 0.5) / 255.0;
-    fragColor = vec4(c, 1.0) * qt_Opacity;
+    // у карточки в настройках углы скруглены, у окна corner равен нулю
+    float edge = length(max(abs(v) * size - size * 0.5 + corner, 0.0)) - corner;
+    fragColor = vec4(c, 1.0) * qt_Opacity * (corner > 0.0 ? 1.0 - smoothstep(-2.0, 1.0, edge) : 1.0);
 }

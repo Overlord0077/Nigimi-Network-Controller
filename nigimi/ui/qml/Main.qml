@@ -44,17 +44,11 @@ Window {
 
     Rectangle { anchors.fill: parent; color: Theme.bg }
 
-    ShaderEffect {
+    Backdrop {
         anchors.fill: parent
-        property real time: Clock.time
-        property size size: Qt.size(width, height)
-        property real power: Game.active ? 1 : 0
-        property vector2d origin: Qt.vector2d(side.width + (width - side.width) * 0.26, height * 0.40)
-        property color colorA: Theme.accent
-        property color colorB: Theme.accent2
-        property color base: Theme.bg
-        fragmentShader: "../shaders/aurora.frag.qsb"
-        Behavior on power { NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad } }
+        name: Theme.backdrop
+        power: Game.active ? 1 : 0
+        origin: Qt.vector2d(side.width + (width - side.width) * 0.26, height * 0.40)
     }
 
     // --- заголовок ---------------------------------------------------------------------
@@ -175,7 +169,7 @@ Window {
     }
 
     // в саундпаде внизу проигрыватель: сообщения поднимаем над ним, чтобы не закрывали громкость
-    Toasts { anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24; bottomMargin: App.page === "sounds" && App.soundsTab === "list" ? 118 : 24 } z: 20 }
+    Toasts { anchors { right: parent.right; bottom: parent.bottom; rightMargin: 24; bottomMargin: App.page === "sounds" && App.soundsTab === "list" ? 146 : 24 } z: 20 }
     ConfirmDialog { id: dialog; anchors.fill: parent; z: 30 }
     Welcome { anchors.fill: parent; z: 28 }
     function confirm(options) { dialog.ask(options) }

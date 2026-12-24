@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from functools import cached_property
 from typing import Any
@@ -23,10 +24,21 @@ class Sound:
     changed: int
     length: float = 0.0  # секунд
     gain: float = 0.0  # выравнивание громкости, 0: ещё не считали
+    owner: str = ""  # папка игры или программы, из которой этот звук. Пусто: свой
+    picked: bool = False  # человек добавил этот файл сам
 
     @cached_property
     def key(self) -> str:
         return key_of(self.path)
+
+    @cached_property
+    def folder(self) -> str:
+        return os.path.dirname(self.path)
+
+    @property
+    def group(self) -> str:
+        """Папка, вместе с которой звук нужен или не нужен. Игра идёт целиком, со всеми её папками."""
+        return key_of(self.owner or self.folder)
 
     @property
     def short(self) -> bool:
@@ -50,6 +62,7 @@ class Shelf:
         self.keys: dict[str, str] = {}
         self.hidden: list[str] = []
         self.folders: list[str] = []
+        self.choice: dict[str, bool] = {}  # про какие папки человек сам сказал, нужны они или нет
         try:
             self._load(json.loads(self._path.read_text(encoding="utf-8")))
         except FileNotFoundError:
@@ -59,18 +72,20 @@ class Shelf:
 
     def _load(self, stored: dict[str, Any]) -> None:
         for row in stored.get("sounds", []):
-            one = Sound(str(row["path"]), int(row["size"]), int(row["changed"]), float(row["length"]), float(row["gain"]))
+            one = Sound(str(row["path"]), int(row["size"]), int(row["changed"]), float(row["length"]), float(row["gain"]),
+                        str(row.get("owner", "")), bool(row.get("picked", False)))
             self._sounds[one.key] = one
         self._bad = {str(key): [int(n) for n in value] for key, value in stored.get("bad", {}).items()}
         self.stars = [str(key) for key in stored.get("stars", [])]
         self.keys = {str(key): str(value) for key, value in stored.get("keys", {}).items() if value}
         self.hidden = [str(key) for key in stored.get("hidden", [])]
         self.folders = [str(path) for path in stored.get("folders", [])]
+        self.choice = {str(key): bool(value) for key, value in stored.get("choice", {}).items()}
 
     def save(self) -> None:
         with self._lock:
             data = {"stars": self.stars, "keys": self.keys, "hidden": self.hidden, "folders": self.folders,
-                    "bad": self._bad, "sounds": [asdict(one) for one in self._sounds.values()]}
+                    "choice": self.choice, "bad": self._bad, "sounds": [asdict(one) for one in self._sounds.values()]}
             temp = self._path.with_suffix(".tmp")
             try:
                 temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -87,13 +102,29 @@ class Shelf:
         with self._lock:
             return [one for key, one in self._sounds.items() if key not in self.hidden]
 
+    def needed(self, one: Sound) -> bool:
+        """Нужен ли звук человеку. Избранное, с клавишей и добавленное руками нужно всегда, остальное решает папка."""
+        if one.key in self.stars or one.key in self.keys or one.picked:
+            return True
+        return self.choice.get(one.group, not one.owner)
+
+    def sort_out(self, owner_of: Callable[[str], str | None]) -> None:
+        """Разбирает, какие звуки чужие. owner_of: папка игры, пусто для своих, None, если сейчас не посмотреть."""
+        changed = False
+        for one in list(self._sounds.values()):
+            owner = owner_of(one.path)
+            if owner is not None and owner != one.owner:
+                one.owner, changed = owner, True
+        if changed:
+            self.save()
+
     def known(self, found: Found) -> bool:
         """Этот файл мы уже открывали, и он с тех пор не менялся."""
         key, mark = key_of(found.path), [found.size, found.changed]
         one = self._sounds.get(key)
         return self._bad.get(key) == mark or (one is not None and [one.size, one.changed] == mark)
 
-    def add(self, found: Found, length: float) -> bool:
+    def add(self, found: Found, length: float, owner: str = "", picked: bool = False) -> bool:
         """Кладёт на полку. Слишком длинное, пустое и сломанное только запоминает."""
         key = key_of(found.path)
         with self._lock:
@@ -102,7 +133,8 @@ class Shelf:
                 self._bad[key] = [found.size, found.changed]
                 return False
             self._bad.pop(key, None)
-            self._sounds[key] = Sound(found.path, found.size, found.changed, length)
+            old = self._sounds.get(key)
+            self._sounds[key] = Sound(found.path, found.size, found.changed, length, 0.0, owner, picked or bool(old and old.picked))
             if key in self.hidden:
                 self.hidden.remove(key)
             return True
@@ -149,6 +181,15 @@ class Shelf:
             if key in self.stars:
                 self.stars.remove(key)
             self.keys.pop(key, None)
+        self.save()
+
+    def want(self, group: str, on: bool) -> None:
+        """Папка целиком нужна или нет. Избранное и звуки с клавишами из неё остаются."""
+        with self._lock:
+            self.choice[group] = on
+            for one in self._sounds.values():
+                if not on and one.group == group:
+                    one.picked = False
         self.save()
 
     def add_folder(self, folder: str) -> bool:

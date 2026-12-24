@@ -1,5 +1,7 @@
 """Полка со звуками: помнит избранное и клавиши, забывает исчезнувшие файлы."""
 
+import json
+
 from nigimi.sound import library
 from nigimi.sound.library import Found
 from nigimi.sound.shelf import Shelf, key_of
@@ -63,3 +65,40 @@ def test_broken_file_starts_a_new_list(tmp_path):
     fill(shelf, tmp_path, "Раз.mp3")
     shelf._path.write_text("[1, 2", encoding="utf-8")
     assert Shelf().all() == []
+
+
+def test_foreign_and_unwanted_folders(tmp_path):
+    shelf = Shelf()
+    one, two = fill(shelf, tmp_path, "Раз.mp3", "Два.mp3")
+    first, second = shelf.get(one), shelf.get(two)
+    shelf.sort_out(lambda path: str(tmp_path / "Игра") if path == first.path else "")
+    assert not shelf.needed(first) and shelf.needed(second)
+    shelf.sort_out(lambda path: None)  # флешку вынули: остаётся то, что знали
+    shelf.want(second.group, False)
+    again = Shelf()
+    assert not again.needed(again.get(one)) and not again.needed(again.get(two))
+    again.set_key(one, "F9")
+    assert again.needed(again.get(one))
+    again.want(second.group, True)
+    assert Shelf().needed(Shelf().get(two))
+
+
+def test_file_added_by_hand_is_always_needed(tmp_path):
+    shelf = Shelf()
+    [key] = fill(shelf, tmp_path, "Раз.mp3")
+    shelf.want(shelf.get(key).group, False)
+    found = Found(str(tmp_path / "Раз.mp3"), 1, 1)
+    shelf.add(found, 3.0, picked=True)
+    shelf.save()
+    assert Shelf().needed(Shelf().get(key))
+    shelf.want(shelf.get(key).group, False)  # потом папку убрали: значит, и его тоже
+    assert not shelf.needed(shelf.get(key))
+
+
+def test_list_of_the_previous_version_opens(tmp_path):
+    shelf = Shelf()
+    fill(shelf, tmp_path, "Раз.mp3")
+    stored = json.loads(shelf._path.read_text(encoding="utf-8"))
+    del stored["choice"], stored["sounds"][0]["owner"], stored["sounds"][0]["picked"]
+    shelf._path.write_text(json.dumps(stored), encoding="utf-8")
+    assert len(Shelf().all()) == 1 and Shelf().needed(Shelf().all()[0])

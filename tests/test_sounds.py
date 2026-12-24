@@ -92,7 +92,7 @@ def names(desk):
 
 def test_list_views_and_search(desk):
     old, new, song = desk.put("старый.mp3", changed=1), desk.put("Новый Год.mp3", changed=9), desk.put("Песня.mp3", 200.0, 5)
-    assert names(desk) == ["Новый Год", "Песня", "старый"]
+    assert names(desk) == ["Новый Год", "Песня", "старый"] and desk.view == "mine"
     desk.star(old)
     assert names(desk)[0] == "старый" and desk.rows.rows()[0]["star"]
     for view, wanted in (("stars", ["старый"]), ("music", ["Песня"]), ("short", ["старый", "Новый Год"])):
@@ -181,7 +181,7 @@ def test_radio_key_is_held_while_playing(desk):
     desk.play(key)
     assert desk._talk.did == [] and desk._player.did[-1][3] == 0.0
     desk.front = 0
-    desk._told({"playing": False, "path": path, "at": 2.0, "length": 2.0, "paused": False, "error": None})
+    desk._told({"playing": False, "path": path, "at": 2.0, "length": 2.0, "paused": False, "error": None, "ended": True})
     assert desk.current == "" and desk._let_go.isActive()
     desk._mic.on = False  # другие нас не слышат: рацию не трогаем
     desk._talk.did.clear()
@@ -229,5 +229,159 @@ def test_voice_gets_quieter_only_while_others_hear_a_sound(desk):
     assert not mic.quiet
     desk.setThem(1)
     assert mic.quiet
-    desk._told({"path": desk._shelf.get(key).path, "playing": False, "error": None})
+    desk._told({"path": desk._shelf.get(key).path, "playing": False, "error": None, "ended": True})
     assert not mic.quiet
+
+
+def test_order_is_chosen_and_remembered(desk):
+    for n, name in enumerate(("Трек 10.mp3", "Трек 2.mp3", "ёж.mp3", "Ель.mp3", "zebra.mp3", "Apple.mp3")):
+        desk.put(name, length=10.0 - n, changed=n)
+    letters = ["Ель", "ёж", "Трек 2", "Трек 10"]
+    desk.setSort("name")
+    assert names(desk) == [*letters, "Apple", "zebra"]
+    desk.setSort("latin")
+    assert names(desk) == ["Apple", "zebra", *letters]
+    desk.flip()
+    assert names(desk) == ["zebra", "Apple", *reversed(letters)] and desk.back
+    assert Config()["sound_sort"] == "latin" and Config()["sound_back"]
+    desk.setSort("length")
+    assert names(desk)[0] == "Apple" and not desk.back
+    for one, size in zip(desk._shelf.all(), (5, 9, 1, 2, 3, 4)):
+        one.size = size
+    desk.setSort("size")
+    assert names(desk) == ["Трек 2", "Трек 10", "Apple", "zebra", "Ель", "ёж"]
+    desk.setSort("чепуха")
+    assert desk.sort == "new"
+
+
+def test_game_sounds_stay_out_of_the_way(desk, tmp_path):
+    """Звуки игры видны только во «Всех» и в «Лишних», а папку можно вернуть одной кнопкой."""
+    desk.put("Песня.mp3", 200.0)
+    steps = [desk.put(f"шаг {n}.mp3") for n in range(3)]
+    for key in steps:
+        desk._shelf.get(key).owner = str(tmp_path / "Игра")
+    desk._fill()
+    seen = {}
+    for view in page.VIEWS:
+        desk.setView(view)
+        seen[view] = len(names(desk))
+    assert seen == {"mine": 1, "all": 4, "stars": 0, "short": 0, "music": 1, "extra": 3}
+    desk.openMenu()
+    assert not desk.menuOpen  # и в меню поверх игры чужих шагов нет
+    own, game = desk.groups
+    assert (own["count"], own["wanted"], game["name"], game["count"], game["wanted"]) == (1, True, "Игра", 3, False)
+    desk.star(steps[0])
+    desk.setView("mine")
+    assert names(desk) == ["шаг 0", "Песня"]  # избранное нужно всегда
+    desk.want(game["key"], True)
+    assert len(names(desk)) == 4
+    desk.want(own["key"], False)
+    assert "Песня" not in names(desk)
+    desk.openFolder(own["key"])
+    assert names(desk) == ["Песня"] and desk.view == "" and desk.folder == own["name"]
+    desk.setView("all")
+    assert desk.folder == "" and len(names(desk)) == 4
+
+
+def end(desk, error=None):
+    """Запись доиграла сама."""
+    path = desk._shelf.get(desk.current).path
+    desk._told({"playing": False, "path": path, "error": error, "ended": error is None})
+
+
+def three(desk):
+    desk.setSort("name")
+    return [desk.put(f"{name}.mp3", 200.0) for name in "абв"]
+
+
+def test_plays_once_repeats_or_goes_on(desk):
+    a, b, c = three(desk)
+    desk.play(a)
+    end(desk)
+    assert desk.current == ""
+    desk.setRepeat("one")
+    desk.play(b)
+    end(desk)
+    end(desk)
+    assert desk.current == b and len([x for x in desk._player.did if x[0] == "play"]) == 4
+    desk.setRepeat("list")
+    end(desk)
+    assert desk.current == c
+    end(desk)
+    assert desk.current == a  # по кругу
+    desk.setSort("name")
+    desk.flip()  # порядок сменили на ходу: после «а» теперь снова «в»
+    end(desk)
+    assert desk.current == c
+    desk.stop()
+    desk._told({"playing": False, "path": desk._shelf.get(c).path, "error": None, "ended": False})
+    assert desk.current == "" and Config()["sound_repeat"] == "list"
+
+
+def test_next_and_previous(desk, tmp_path):
+    a, b, c = three(desk)
+    desk.toggle()
+    assert desk.current == a  # ничего не играло: начинаем с начала списка
+    (tmp_path / "б.mp3").unlink()
+    desk.next()
+    assert desk.current == c  # файла «б» больше нет
+    desk.previous()
+    assert desk.current == a
+    desk._now["at"] = 50.0
+    desk.previous()
+    assert desk.current == a and desk._player.did[-1] == ("seek", 0.0) and b
+
+
+def test_shuffle_plays_everything_before_repeating(desk):
+    keys = [desk.put(f"{n}.mp3", 200.0) for n in range(8)]
+    desk.setRepeat("mix")
+    desk.play(keys[0])
+    heard = [keys[0]]
+    for _ in range(7):
+        end(desk)
+        heard.append(desk.current)
+    assert sorted(heard) == sorted(keys)
+    desk.previous()
+    assert desk.current == heard[-2]
+    end(desk)
+    assert desk.current in keys
+
+
+def test_key_plays_a_short_sound_once(desk):
+    """В игре звук по клавише не должен зациклиться, а за ним начаться весь список."""
+    meme, song = desk.put("ой.mp3", 2.0), desk.put("Песня.mp3", 200.0)
+    for way in ("one", "list", "mix"):
+        desk.setRepeat(way)
+        desk.shoot(meme)
+        end(desk)
+        assert desk.current == ""
+    desk.setRepeat("one")
+    desk.shoot(song)
+    end(desk)
+    assert desk.current == song
+
+
+def test_broken_files_do_not_spin_forever(desk):
+    three(desk)
+    desk.setRepeat("list")
+    desk.toggle()
+    for _ in range(page.FAILS):
+        assert desk.current
+        end(desk, OSError("битый"))
+    assert desk.current == "" and len(desk.told) == page.FAILS
+
+
+def test_file_removed_while_repeating(desk, tmp_path):
+    key = desk.put("ой.mp3")
+    desk.setRepeat("one")
+    desk.play(key)
+    (tmp_path / "ой.mp3").unlink()
+    end(desk)
+    assert desk.current == "" and desk._let_go.isActive()
+
+
+def test_key_can_be_removed(desk):
+    key = desk.put("гудок.mp3")
+    desk.setKey(key, "F9")
+    desk.setKey(key, "")
+    assert desk.rows.rows()[0]["combo"] == "" and f"sound:{key}" not in desk.keys({})[0]

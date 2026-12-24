@@ -19,7 +19,8 @@ from .system import winapi
 
 PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "sounds:list", "sounds:setup", "profiles", "check",
          "check:memory", "network:programs", "network:link", "network:dns", "tweaks", "files:clean", "files:disk",
-         "files:games", "tools:tools", "tools:startup", "rollback", "settings:main", "settings:mini", "settings:keys")
+         "files:games", "tools:tools", "tools:startup", "rollback", "settings:main", "settings:look",
+         "settings:mini", "settings:keys")
 SLOW = ("game", "sounds", "network", "files", "tools", "profiles", "check:memory")  # этим нужно время собрать данные
 
 
@@ -132,6 +133,25 @@ def run(folder: str) -> int:
             wait(2.2 if place.startswith(SLOW) else 1.2)
             _need(program.window.grabWindow().save(str(out / f"{place.replace(':', '-')}.png")), f"снимок {place}")
         return len(PAGES)
+
+    def backdrops() -> dict:
+        """Каждый живой фон: шейдер собрался на этой видеокарте и что-то рисует."""
+        program.app.page = "rollback"
+        names = [path.name.split(".")[0].removeprefix("back_") for path in (paths.package_dir() / "ui" / "shaders").glob("back_*.qsb")]
+        before, light = program.config["backdrop"], {}
+        for name in names:
+            told = len(warnings)
+            program.settings.change("backdrop", name)
+            wait(1.6)
+            picture = program.window.grabWindow()
+            _need(picture.save(str(out / f"back-{name}.png")), f"снимок {name}")
+            small = picture.scaled(40, 24).copy(0, 12, 40, 12)
+            tones = [small.pixelColor(x, y).lightness() for x in range(40) for y in range(12)]
+            light[name] = [min(tones), max(tones)]
+            _need(len(warnings) == told, f"{name}: {warnings[told:]}")
+        program.settings.change("backdrop", before)
+        _need(len(names) == 8, f"фонов {len(names)}")
+        return light
 
     def frames() -> dict:
         """Кадры считает тот же код, что и в играх, только на нашем окне."""
@@ -268,7 +288,7 @@ def run(folder: str) -> int:
         program.hud.grabWindow().save(str(out / "hud.png"))
         return "ok"
 
-    for job in (window, pages, frames, live, resize, game, checkup, link, mini, hud, cost):
+    for job in (window, pages, backdrops, frames, live, resize, game, checkup, link, mini, hud, cost):
         report.check(job.__name__, job)
     report.data["qml_warnings"] = warnings
     report.data["key_errors"] = program.app._key_errors
