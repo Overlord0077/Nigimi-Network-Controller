@@ -3,16 +3,16 @@
 <p align="center"><b>One-click game mode for Windows.</b><br>
 Press the circle and the network and CPU go to your game. Quit the game and everything is back as it was.</p>
 
-<p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.2 (test), GPL-3.0 licence, 5 languages, no ads"></p>
+<p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.3 (test), GPL-3.0 licence, 5 languages, no ads"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.6/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.2, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.1/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.3, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="../README.md">Русский</a></sub>
 </p>
 
 <p align="center"><img src="en/panel.webp" width="860" alt="Nigimi dashboard during a game"></p>
 
-> Version 3.2 is a test version, now being tried on real computers. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi/issues/new).
+> Version 3.3 is a test version, now being tried on real computers. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi/issues/new).
 
 ## Highlights
 
@@ -60,9 +60,19 @@ The game stuttered? Press `Ctrl+Alt+L`. Nigimi says what ran short: memory, vide
 <tr>
 <td width="42%" valign="middle">
 
+### Computer score
+
+One button, and Nigimi looks at the CPU, graphics card, memory, drives, monitor, motherboard, cooling and network, measures their speed and gives each part a score from 0 to 100. A hundred is the best home computer of 2026–2027, so the scale is strict. You also see how many Steam players have faster parts, what to improve first, which fixes are free and which games the computer can run.
+
+</td>
+<td width="58%"><img src="en/pc.webp" alt="Computer score by parts"></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
+
 ### Profiles for GTA V and CS2
 
-See which graphics settings eat your FPS, lighten them with one button and bring them back with another. Only settings from the game's own menu change, and only while the game is closed.
+See which graphics settings eat your FPS. GTA V and GTA 5 RP have the levels “High”, “Medium”, “Low” and “Ultra low”, and Nigimi works out the “For your PC” level from the graphics card, CPU, memory and monitor. One button sets it and another brings the old settings back. Only the graphics settings file changes, and only while the game and its launcher are closed.
 
 </td>
 <td width="58%"><img src="en/profiles.webp" alt="GTA V and CS2 profiles"></td>
@@ -109,7 +119,7 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.6/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.1/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow. It finds new versions by itself and installs them when you press Update.
 
