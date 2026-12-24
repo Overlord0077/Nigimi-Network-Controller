@@ -6,7 +6,7 @@
 <p align="center"><img src="docs/ru/tags.svg" alt="Windows 10 и 11, версия 3.2 тестовая, лицензия GPL-3.0, 5 языков, без рекламы"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.3/Nigimi_Setup.exe"><img src="docs/ru/download.png" width="400" alt="Скачать Nigimi 3.2, тестовая версия"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.4/Nigimi_Setup.exe"><img src="docs/ru/download.png" width="400" alt="Скачать Nigimi 3.2, тестовая версия"></a><br>
 <sub>Windows 10 и 11, 64 бита · бесплатно · <a href="docs/README.en.md">English</a></sub>
 </p>
 
@@ -109,7 +109,7 @@ FPS игры и отдельно FPS монитора, просадки, пин�
 
 ## Установка
 
-1. Скачай [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.3/Nigimi_Setup.exe) и запусти. Python и остальное уже внутри. Старые версии установщик уберёт сам.
+1. Скачай [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.4/Nigimi_Setup.exe) и запусти. Python и остальное уже внутри. Старые версии установщик уберёт сам.
 2. Если Windows покажет синее окно «Система Windows защитила ваш компьютер», нажми «Подробнее», потом «Выполнить в любом случае». Так она встречает любую программу без платной подписи. Если в Windows 11 включён Smart App Control, программы без подписи она может не пускать совсем.
 3. Nigimi откроется и дальше будет жить в трее, рядом с часами. Если значка не видно, он за стрелкой `^`. Новые версии она находит сама и ставит по кнопке «Обновить».
 
