@@ -181,6 +181,7 @@ def test_limit_applies_to_running_download(client, curls, report, down):
     mean = sum(speeds) / len(speeds)
     report(f"лимит на ходу: {rate / KB:.0f} КБ/с, счётчик Windows показал {mean / KB:.0f} КБ/с")
     assert rate * 0.85 < mean < rate * 1.15
+    assert min(speeds) > rate * 0.2, "загрузка замирала"
 
 
 def test_upload_limit(client, curls, report, tmp_path):

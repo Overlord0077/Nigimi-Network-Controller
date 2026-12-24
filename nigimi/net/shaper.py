@@ -5,8 +5,11 @@
 
 Лимит часто включают посреди загрузки, когда сервер шлёт в разы быстрее. Если лишнее
 выбросить, загрузка замирает на секунды и скорость проваливается. Поэтому лишнее ждёт
-в длинной очереди. А чтобы очередь зря не росла, иногда теряем один пакет: для TCP и QUIC
-это намёк сбавить.
+в очереди. Но и очередь на много секунд вредна: повтор потерянного по дороге пакета встаёт
+в её конец, и всё это время программа не получает ничего. Поэтому серверу TCP мы сообщаем,
+что места у нас на полсекунды загрузки: в своих ответах уменьшаем окно. Где так нельзя
+(QUIC и соединения, о которых Windows не рассказала), иногда теряем один пакет: это намёк
+сбавить.
 """
 
 from __future__ import annotations
@@ -18,12 +21,14 @@ SEND, WAIT, DROP = "send", "wait", "drop"
 TURN = 3000  # столько байт соединение отдаёт за один круг
 FEW = 24_000  # когда в очереди меньше, терять пакеты нельзя: связь замрёт до повтора
 LONG = 0.5  # в очереди длиннее, секунд, намёк вреден: повтор встанет в её конец, и загрузка замрёт
+AHEAD = 0.5  # на столько секунд загрузки вперёд сервер может прислать. Меньше нельзя: дальние серверы не успеют
+LEAST = 6000  # самое маленькое окно: четыре пакета
 
 
 class _Line:
     """Очередь одного соединения."""
 
-    __slots__ = ("key", "queue", "size", "turn", "calm")
+    __slots__ = ("key", "queue", "size", "turn", "calm", "tame")
 
     def __init__(self, key: Any) -> None:
         self.key = key
@@ -31,6 +36,7 @@ class _Line:
         self.size = 0
         self.turn = TURN
         self.calm = 0.0  # раньше этого времени намёк не нужен
+        self.tame = False  # окно уже уменьшено, намёки не нужны совсем
 
 
 class Lane:
@@ -52,8 +58,8 @@ class Lane:
         self._lines: dict[Any, _Line] = {}
         self._order: deque[_Line] = deque()
 
-    def offer(self, now: float, size: int, item: Any, key: Any = None, patient: bool = True) -> str:
-        """key: соединение, patient: умеет ли отправитель сбавлять сам."""
+    def offer(self, now: float, size: int, item: Any, key: Any = None, patient: bool = True, tame: bool = False) -> str:
+        """key: соединение, patient: умеет ли отправитель сбавлять сам, tame: лишнего он и так не пришлёт."""
         if not self.queued:
             free = max(self._next, now - self.credit)
             if free <= now:
@@ -67,6 +73,7 @@ class Lane:
         if self.queued + size > self.room or (not patient and line.size > max(FEW, 0.6 * self.rate)):
             self.dropped += size
             return DROP
+        line.tame = tame
         line.queue.append((now, size, item))
         line.size += size
         self.queued += size
@@ -82,7 +89,7 @@ class Lane:
             self.queued -= size
             wait = now - came
             long = max(LONG * self.rate / len(self._order), 3 * FEW)
-            if wait > self.patience and FEW <= line.size <= long and now >= line.calm:
+            if not line.tame and wait > self.patience and FEW <= line.size <= long and now >= line.calm:
                 line.calm = now + wait + 0.1  # до следующего намёка сервер должен успеть ответить на этот
                 self.dropped += size
                 continue
@@ -105,6 +112,10 @@ class Lane:
                 order.rotate(-1)
             else:
                 return line
+
+    def window(self) -> int:
+        """Сколько байт одному соединению стоит держать в пути. Остальное только удлинит очередь."""
+        return max(LEAST, int(AHEAD * self.rate / max(1, len(self._order))))
 
     def next_time(self) -> float | None:
         return self._next if self.queued else None
@@ -180,6 +191,10 @@ def filter_text(items: list[Span]) -> str:
 
 # --- разбор пакетов ------------------------------------------------------------------
 
+SYN = 0x02  # знакомство: окно в нём ещё без сдвига
+QUIC = (443).to_bytes(2, "big")  # на этом порту работают браузеры и видео
+
+
 def packet_length(buf, offset: int, end: int) -> int:
     """Длина IP-пакета, который начинается с offset. 0, если там не IP."""
     version = buf[offset] >> 4
@@ -192,8 +207,10 @@ def packet_length(buf, offset: int, end: int) -> int:
     return size if 0 < size <= end - offset else 0
 
 
-def about(buf, offset: int, outbound: bool) -> tuple[tuple[str, int], bytes, bool] | None:
-    """Что за пакет: (протокол, локальный порт), соединение, умеет ли отправитель сбавлять.
+def about(buf, offset: int, outbound: bool) -> tuple[tuple[str, int], bytes, bool, int] | None:
+    """Что за пакет: (протокол, локальный порт), соединение, умеет ли отправитель сбавлять, где заголовок TCP или UDP.
+
+    Соединение в обе стороны называется одинаково: наш адрес, чужой, наш порт, чужой.
 
     None для всего, что не TCP и не UDP.
     """
@@ -201,11 +218,11 @@ def about(buf, offset: int, outbound: bool) -> tuple[tuple[str, int], bytes, boo
     if version == 4:
         proto = buf[offset + 9]
         head = (buf[offset] & 0x0F) * 4
-        ends = bytes(buf[offset + 12:offset + 20])
+        first, second = bytes(buf[offset + 12:offset + 16]), bytes(buf[offset + 16:offset + 20])
     elif version == 6:
         proto = buf[offset + 6]
         head = 40
-        ends = bytes(buf[offset + 8:offset + 40])
+        first, second = bytes(buf[offset + 8:offset + 24]), bytes(buf[offset + 24:offset + 40])
         hops = 0
         while proto in (0, 43, 44, 60) and hops < 6:  # расширения IPv6
             nxt = buf[offset + head]
@@ -217,9 +234,22 @@ def about(buf, offset: int, outbound: bool) -> tuple[tuple[str, int], bytes, boo
     if proto not in (6, 17):
         return None
     at = offset + head
-    first, second = (buf[at] << 8) | buf[at + 1], (buf[at + 2] << 8) | buf[at + 3]
-    mine, other = (first, second) if outbound else (second, first)
-    key = ends + bytes(buf[at:at + 4])
+    source, target = bytes(buf[at:at + 2]), bytes(buf[at + 2:at + 4])
+    if not outbound:
+        first, second, source, target = second, first, target, source
+    key, mine = first + second + source + target, int.from_bytes(source, "big")
     if proto == 6:
-        return ("tcp", mine), key, True
-    return ("udp", mine), key, other == 443  # на 443 работает QUIC: браузеры и видео
+        return ("tcp", mine), key, True, head
+    return ("udp", mine), key, target == QUIC, head
+
+
+def narrow(packet: bytes, head: int, scale: int, room: int) -> bytes | None:
+    """Наш пакет TCP, в котором окно не больше room байт. None, если менять нечего.
+
+    scale: на сколько разрядов сдвинуто окно, об этом стороны договорились, когда знакомились.
+    """
+    at = head + 14
+    fits = max(1, room >> scale)
+    if packet[head + 13] & SYN or int.from_bytes(packet[at:at + 2], "big") <= fits:
+        return None
+    return packet[:at] + fits.to_bytes(2, "big") + packet[at + 2:]

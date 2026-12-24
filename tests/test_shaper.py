@@ -237,8 +237,8 @@ def test_packet_batch_is_split():
 
 
 def test_about_packet():
-    who, key, patient = shaper.about(ipv4(6, 1000, 443), 0, True)
-    assert (who, patient) == (("tcp", 1000), True)
+    who, key, patient, head = shaper.about(ipv4(6, 1000, 443), 0, True)
+    assert (who, patient, head) == (("tcp", 1000), True, 20)
     assert key != shaper.about(ipv4(6, 1000, 444), 0, True)[1]
     assert shaper.about(ipv4(6, 443, 1000), 0, False)[0] == ("tcp", 1000)
     assert shaper.about(ipv6(17, 5, 6), 0, True)[0] == ("udp", 5)
@@ -246,6 +246,55 @@ def test_about_packet():
     assert shaper.about(ipv4(17, 443, 6), 0, False)[2]  # QUIC сбавляет сам
     assert not shaper.about(ipv4(17, 3074, 6), 0, False)[2]
     assert shaper.about(ipv4(1, 5, 6), 0, True) is None
+
+
+@pytest.mark.parametrize("make, side", [(ipv4, 4), (ipv6, 16)])
+def test_connection_has_one_name_both_ways(make, side):
+    def turned(packet, at):
+        return packet[:at] + b"\x01" * side + b"\x02" * side + packet[at + 2 * side:]
+
+    def back(packet, at):
+        return packet[:at] + b"\x02" * side + b"\x01" * side + packet[at + 2 * side:]
+
+    at = 12 if side == 4 else 8
+    there = shaper.about(turned(make(6, 1000, 443), at), 0, True)
+    here = shaper.about(back(make(6, 443, 1000), at), 0, False)
+    assert there == here
+    # так же соединение называет tables.window_scales
+    assert there[1] == b"\x01" * side + b"\x02" * side + (1000).to_bytes(2, "big") + (443).to_bytes(2, "big")
+
+
+def tcp(window, flags=0x10):
+    packet = bytearray(ipv4(6, 1000, 443))
+    packet[33], packet[34:36] = flags, window.to_bytes(2, "big")
+    return bytes(packet)
+
+
+def test_window_is_only_made_smaller():
+    small = shaper.narrow(tcp(16384), 20, 8, 250_000)
+    assert int.from_bytes(small[34:36], "big") == 250_000 >> 8
+    assert small[:34] + small[36:] == tcp(0)[:34] + tcp(0)[36:]  # остальное не тронуто
+    assert shaper.narrow(tcp(900), 20, 8, 250_000) is None
+    assert shaper.narrow(tcp(0), 20, 8, 250_000) is None  # программа сама не читает: закрытое окно не открываем
+    assert shaper.narrow(tcp(16384, flags=0x02), 20, 8, 250_000) is None  # знакомство: окно ещё без сдвига
+    assert int.from_bytes(shaper.narrow(tcp(500), 20, 14, 6000)[34:36], "big") == 1  # закрыть его совсем нельзя
+
+
+def test_window_is_shared_by_connections():
+    lane = Lane(400_000)
+    assert lane.window() == 200_000
+    for i in range(400):
+        lane.offer(0.0, 1400, i, key=i % 4)
+    assert lane.window() == 50_000
+    assert Lane(3_000).window() == shaper.LEAST
+
+
+def test_tame_connection_gets_no_hints():
+    lane = Lane(100_000)
+    for i in range(60):
+        lane.offer(0.0, 1400, i, tame=True)
+    lane.due(9.0)
+    assert lane.dropped == 0
 
 
 def test_garbage_does_not_loop():

@@ -22,6 +22,7 @@ PRIORITY = 121
 BUFFER = 1 << 20
 RESYNC = 1.5  # как часто сверяться с таблицей соединений, секунд
 SETTLE = 0.01  # не чаще пересобираем фильтр: новые порты приходят пачками
+ASK = 0.05  # не чаще спрашиваем Windows об одном и том же соединении
 YOUNG = 0.5  # столько секунд верим событию о соединении, даже если в таблице Windows его ещё нет
 
 
@@ -68,6 +69,8 @@ class Limiter:
         self._apps: dict[str, App] = {}
         self._owner: dict[tuple[str, int], App] = {}
         self._seen: dict[tuple[str, int], float] = {}
+        self._scales: dict[bytes, int | None] = {}  # соединение -> сдвиг окна TCP, None: узнать не вышло
+        self._asked: dict[bytes, float] = {}
         self._handles: list[divert.Handle] = []
         self._current = ""
         self._watch: divert.Handle | None = None
@@ -112,6 +115,7 @@ class Limiter:
             self._start()
         self._send(released)
         self._resync()
+        self._learn()  # до первого же пакета: иначе сервер успеет прислать мегабайты вперёд
         self._rebuild()
 
     def _start(self) -> None:
@@ -142,6 +146,8 @@ class Limiter:
                     waiting += lane.flush() if lane else []
             self._apps.clear()
             self._owner.clear()
+            self._scales.clear()
+            self._asked.clear()
             self._wake.notify_all()
         self._dirty.set()
         self._send(waiting)
@@ -237,8 +243,25 @@ class Limiter:
             if changed:
                 self._owner = {(proto, port): app for app in self._apps.values()
                                for proto, ports in app.ports.items() for port in ports}
+            ours = {port for proto, port in self._owner if proto == "tcp"}
+            for known in (self._scales, self._asked):
+                for key in [key for key in known if int.from_bytes(key[-4:-2], "big") not in ours]:
+                    del known[key]
         if changed:
             self._dirty.set()
+
+    def _learn(self) -> None:
+        """Узнаёт у Windows, как читать окно TCP у соединений, которые качают с лимитом."""
+        with self._lock:
+            ports = {port for app in self._apps.values() if app.down for port in app.ports["tcp"]}
+            known = set(self._scales)
+        if not ports:
+            return
+        found = tables.window_scales(ports, known)
+        with self._lock:
+            self._scales.update(found)
+            for key in found:
+                self._asked.pop(key, None)
 
     def _keep(self) -> None:
         """Следит, чтобы фильтр драйвера соответствовал портам."""
@@ -250,6 +273,8 @@ class Limiter:
                 self._dirty.clear()
             if not self._running:
                 return
+            if self._asked:
+                self._learn()
             self._rebuild()
             built = time.monotonic()
             if built - synced >= RESYNC:
@@ -262,7 +287,7 @@ class Limiter:
             for proto, ports in app.ports.items():
                 if app.down:
                     items += shaper.spans("in", proto, ports)
-                if app.up:
+                if app.up or (app.down and proto == "tcp"):  # в наших ответах уменьшаем окно
                     items += shaper.spans("out", proto, ports)
         return [shaper.filter_text(part) for part in shaper.chunks(items)]
 
@@ -337,10 +362,12 @@ class Limiter:
                 lane = (app.up if outbound else app.down) if app else None
                 item = (bytes(data[at:at + size]), addr)
                 at += size
+                if app and app.down and outbound and about[0][0] == "tcp":
+                    item = self._calm(item, app.down, now, about[1], about[3])
                 if lane is None:
                     ready.append(item)
                     continue
-                verdict = lane.offer(now, size, item, *about[1:])
+                verdict = lane.offer(now, size, item, about[1], about[2], self._scales.get(about[1]) is not None)
                 if verdict == shaper.SEND:
                     ready.append(item)
                 elif verdict == shaper.WAIT:
@@ -348,6 +375,21 @@ class Limiter:
             if waiting:
                 self._wake.notify_all()
         self._send(ready)
+
+    def _calm(self, item: tuple[bytes, bytes], lane: shaper.Lane, now: float, key: bytes, head: int) -> tuple[bytes, bytes]:
+        """Говорит серверу, что места у нас немного. Тогда он шлёт ровно, а не мегабайтами вперёд."""
+        packet, addr = item
+        scale = self._scales.get(key)
+        if scale is None:
+            if key not in self._scales and self._asked.get(key, 0.0) <= now:
+                self._asked[key] = now + ASK
+                self._dirty.set()
+            return item
+        smaller = shaper.narrow(packet, head, scale, lane.window())
+        if smaller is None:
+            return item
+        flags = addr[divert.FLAGS_OFFSET] & ~divert.TCP_SUM_BIT  # сумму пересчитает драйвер
+        return smaller, addr[:divert.FLAGS_OFFSET] + bytes([flags]) + addr[divert.FLAGS_OFFSET + 1:]
 
     def _deliver(self) -> None:
         """Отправляет придержанные пакеты, когда подходит их время."""

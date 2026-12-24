@@ -50,7 +50,7 @@ class ADDRESS(ctypes.Structure):
         return bool(self.Flags & 0x02)
 
 
-OUTBOUND_BIT = 0x02
+OUTBOUND_BIT, TCP_SUM_BIT = 0x02, 0x40  # наружу, сумма TCP верна
 FLAGS_OFFSET = 10
 _dll = None
 
