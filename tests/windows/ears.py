@@ -81,7 +81,7 @@ def strength(samples, hertz, rate=48000):
     return 2 * math.hypot(real, image) / len(samples) / 32767
 
 
-def loudness(samples, hertz, step=2400):
+def steady(samples, hertz, step=2400):
     """То же по кусочкам в 50 мс, берётся средний: громкость верна, даже если Windows у GitHub на миг порвала звук."""
     return statistics.median(strength(samples[n:n + step], hertz) for n in range(0, len(samples) - step + 1, step))
 

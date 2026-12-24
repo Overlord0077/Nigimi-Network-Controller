@@ -48,8 +48,12 @@ class _Voice(Thing):
     set_volume = Method(12, ctypes.c_float, w.UINT)
     destroy = Method(18, result=None)
 
+    def __init__(self, address: int | None, engine: "_Engine") -> None:
+        super().__init__(address)
+        self._engine = engine  # вместе с двигателем Windows убирает и его голоса, трогать их после этого нельзя
+
     def close(self) -> None:
-        if self.address:
+        if self.address and self._engine:
             self.destroy()
         self.address = 0
 
@@ -90,7 +94,7 @@ class Output:
         except OSError:
             self.close()
             raise
-        self._master = _Voice(found.value)
+        self._master = _Voice(found.value, self._engine)
 
     def stay_loud(self) -> None:
         try:
@@ -117,7 +121,7 @@ class Voice:
     def __init__(self, engine: _Engine, rate: int, channels: int) -> None:
         found, form = POINTER(), FORMAT.pcm(rate, channels)
         engine.source(ctypes.byref(found), ctypes.byref(form), 0, 2.0, None, None, None)
-        self._voice = _Source(found.value)
+        self._voice = _Source(found.value, engine)
         self._kept: list = []  # XAudio2 читает память сам, поэтому держим её, пока звук не доиграл
 
     def add(self, data: ctypes.Array, last: bool = False) -> None:

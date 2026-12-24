@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ears import Ears, clicks, envelope, loudness, pitch, strength
+from ears import Ears, clicks, envelope, pitch, steady, strength
 
 from nigimi.core.journal import Journal
 from nigimi.sound import cable, com, devices, library, mixer, wiring
@@ -243,12 +243,21 @@ def test_voice_volume_and_hush(linked, wire, mic, report):
     for volume, duck in ((1, 1), (1, 0.4), (2, 1), (0, 1)):
         linked.order("volume", volume)
         linked.order("duck", duck)
-        levels.append(loudness(hear(wire.exit, 0.4, skip=0.8), 440))
+        levels.append(steady(hear(wire.exit, 0.4, skip=0.8), 440))
     mouth.close()
     report(f"громкость голоса обычная, под звук, вдвое, выключен: {[round(one, 3) for one in levels]}")
     usual = levels[0]
     assert usual > 0.1
     assert levels[1:] == [pytest.approx(usual * 0.4, rel=0.1), pytest.approx(usual * 2, rel=0.1), pytest.approx(0, abs=0.005)]
+
+
+def test_forgotten_sound_is_harmless(mic):
+    """Забытые объекты Python закрывает в любом порядке. Если двигатель закрылся первым, его голосов уже нет."""
+    output = mixer.Output(mic[0])
+    voice = output.voice(48000, 2)
+    output._engine.close()
+    voice.close()
+    output.close()
 
 
 def test_nobody_hears_himself(wire, mic):
@@ -281,11 +290,11 @@ def test_nothing_quietens_sounds(linked, wire, mic, player, tmp_path, report):
     player.route(THEM, wire.entry)
     player.play(str(song), 1.0)
     player.told.wait(lambda one: one.get("playing"))
-    before = loudness(hear(wire.exit, 0.4), 620)
+    before = steady(hear(wire.exit, 0.4), 620)
     call = subprocess.Popen([sys.executable, str(Path(__file__).with_name("call.py")), wire.exit], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, text=True)  # звуки самой звонящей программы Windows не трогает
     assert call.stdout.readline().strip() == "on"
-    during = loudness(hear(wire.exit, 0.4, skip=2.5), 620)
+    during = steady(hear(wire.exit, 0.4, skip=2.5), 620)
     call.communicate("", timeout=10)
     report(f"звук до звонка {before:.3f}, во время {during:.3f}")
     assert before == pytest.approx(0.3, rel=0.1) and during == pytest.approx(before, rel=0.1)
