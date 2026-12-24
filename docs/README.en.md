@@ -6,7 +6,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 <p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.2 (test), GPL-3.0 licence, 5 languages, no ads"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.4/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.2, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.5/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.2, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="../README.md">Русский</a></sub>
 </p>
 
@@ -109,7 +109,7 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.4/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.2.0-beta.5/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow. It finds new versions by itself and installs them when you press Update.
 
