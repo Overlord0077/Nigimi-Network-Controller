@@ -37,7 +37,7 @@ Item {
         width: Math.max(26, number.implicitWidth + 10)
         height: 18
         radius: 9
-        color: "#e60a0d16"
+        color: Theme.alpha(Theme.panel, 0.9)
         border.width: 1
         border.color: Theme.alpha(root.tone, 0.8)
         Heading { id: number; anchors.centerIn: parent; text: root.score < 0 ? "?" : root.score; font.pixelSize: 12; color: root.tone }

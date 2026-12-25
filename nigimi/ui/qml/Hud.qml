@@ -11,12 +11,12 @@ Window {
     title: "Nigimi hud"
     color: "transparent"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput | Qt.NoDropShadowWindowHint
-    property string icon: "swords"
+    property string icon: "power"
     property string text: ""
     property color tone: Theme.accent
 
     function say(icon_, text_, tone_) {
-        icon = icon_; text = text_; tone = tone_
+        icon = icon_; text = text_; tone = Theme.named(tone_)
         body.opacity = 0
         visible = true
         play.restart()
@@ -31,7 +31,7 @@ Window {
     Item {
         id: body
         anchors { fill: parent; margins: 18 }
-        NeonRect { anchors.fill: parent; radius: height / 2; spread: 6; pad: 18; stroke: 1.5; glow: 0.7; colorA: hud.tone; colorB: hud.tone; fillA: "#f40b0e18" }
+        NeonRect { anchors.fill: parent; radius: height / 2; spread: 6; pad: 18; stroke: 1.5; glow: 0.7; colorA: hud.tone; colorB: hud.tone; fillA: Theme.panel }
         Row {
             id: row
             anchors.centerIn: parent

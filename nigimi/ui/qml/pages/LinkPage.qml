@@ -36,10 +36,11 @@ Item {
             Card {
                 id: tile
                 required property var modelData
+                required property int index
                 width: tiles.cell
                 height: tiles.height
                 padding: 14
-                IconBox { id: badge; anchors { left: parent.left; verticalCenter: parent.verticalCenter } icon: tile.modelData.icon; size: 40; tone: tile.modelData.hot ? Theme.mute : Theme.accent }
+                IconBox { id: badge; anchors { left: parent.left; verticalCenter: parent.verticalCenter } icon: tile.modelData.icon; size: 40; tone: tile.modelData.hot ? Theme.mute : Theme.turn(tile.index) }
                 Column {
                     anchors { left: badge.right; leftMargin: 12; right: parent.right; verticalCenter: parent.verticalCenter }
                     spacing: 1

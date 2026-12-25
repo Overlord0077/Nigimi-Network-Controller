@@ -1,12 +1,12 @@
 import QtQuick
 
-// Карточка темы: маленькое окно в её цветах.
+// Карточка темы: маленькое окно, где всё в её цветах: фон, карточка, линии, буквы и три главных цвета.
 Item {
     id: root
     property string key: "arcane"
     property string title: ""
     property bool selected: false
-    readonly property var p: Theme.palettes[key]
+    readonly property var p: Palettes[key]
     signal clicked()
     height: 104
     activeFocusOnTab: true
@@ -23,27 +23,44 @@ Item {
         radius: 14
         spread: 11
         stroke: root.selected || root.activeFocus ? 1.8 : 1.1
-        colorA: root.p.a
-        colorB: root.p.b
-        lineAlpha: root.selected ? 1 : (area.containsMouse ? 0.9 : 0.4)
+        colorA: root.selected || area.containsMouse ? root.p.a : root.p.lineHi
+        colorB: root.selected || area.containsMouse ? root.p.b : root.p.line
         fillA: root.p.bg
-        fillB: root.p.bg
+        fillB: root.p.far
         glow: root.selected ? 0.6 : (area.containsMouse ? 0.3 : 0)
-        inner: root.selected ? 0.18 : 0.06
+        inner: root.selected ? 0.12 : 0
         sweep: root.selected ? 1 : 0
         Behavior on glow { NumberAnimation { duration: 200 } }
     }
-    Item {
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: label.top; margins: 12; bottomMargin: 6 }
-        Gauge { id: ring; height: parent.height; width: height; value: 0.72; thickness: 5; colorA: root.p.a; colorB: root.p.b; glow: 0.7 }
+    Rectangle {
+        id: plate
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: label.top; margins: 9; bottomMargin: 7 }
+        radius: 9
+        color: root.p.surfaceSolid
+        border.width: 1
+        border.color: root.p.line
+        Gauge {
+            id: ring
+            anchors { left: parent.left; leftMargin: 1; verticalCenter: parent.verticalCenter }
+            height: parent.height + 6; width: height
+            value: 0.72; thickness: 4.5; glow: 0.6
+            colorA: root.p.a; colorB: Theme.light(Qt.color(root.p.a), 0.45); track: root.p.line
+        }
         Column {
-            anchors { left: ring.right; leftMargin: 12; right: parent.right; verticalCenter: parent.verticalCenter }
+            anchors { left: ring.right; leftMargin: 5; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
             spacing: 6
-            Rectangle { width: parent.width * 0.9; height: 6; radius: 3; gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: root.p.a } GradientStop { position: 1; color: root.p.b } } }
-            Rectangle { width: parent.width * 0.62; height: 5; radius: 3; color: "#3a4768" }
-            Rectangle { width: parent.width * 0.42; height: 5; radius: 3; color: "#26304a" }
+            Rectangle { width: parent.width * 0.86; height: 5; radius: 3; color: root.p.text }
+            Rectangle { width: parent.width * 0.60; height: 4; radius: 2; color: root.p.faint }
+            Row {
+                id: dots
+                spacing: Math.min(5, parent.width * 0.1)
+                Repeater {
+                    model: [root.p.a, root.p.b, root.p.c]
+                    Rectangle { required property string modelData; width: Math.min(13, (dots.parent.width - dots.spacing * 2) / 3); height: Math.min(6, width); radius: 3; color: modelData }
+                }
+            }
         }
     }
-    Label { id: label; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 10; bottomMargin: 10 } text: root.title; font.pixelSize: 13; font.weight: root.selected ? Font.DemiBold : Font.Medium; color: root.selected ? "#ffffff" : Theme.dim }
+    Label { id: label; anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 12; rightMargin: 10; bottomMargin: 9 } text: root.title; font.pixelSize: 13; font.weight: root.selected ? Font.DemiBold : Font.Medium; color: root.selected ? root.p.text : root.p.dim }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.clicked() }
 }

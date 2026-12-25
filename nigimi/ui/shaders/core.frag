@@ -17,6 +17,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorA;
     vec4 colorB;
     vec4 colorOn;
+    vec4 colorC;
+    vec4 base;
 };
 
 const float TAU = 6.2831853;
@@ -70,6 +72,7 @@ void main() {
 
     vec3 A = mix(colorA.rgb, colorOn.rgb, power * 0.75);
     vec3 B = mix(colorB.rgb, mix(colorB.rgb, colorOn.rgb, 0.45), power);
+    vec3 C = mix(colorC.rgb, colorOn.rgb, power * 0.35);
     float gain = 0.62 + 0.38 * power + 0.28 * hover;
     float halo = 0.55 + 0.75 * power + 0.55 * hover;
     float ang = atan(p.y, p.x);
@@ -104,7 +107,7 @@ void main() {
         float r0 = mix(0.800, 0.775, big);
         float dr = max(max(r0 - r, r - 0.818), 0.0);
         float d = length(vec2(da, dr));
-        c += tube(d, mix(0.0011, 0.0022, big), px, mix(A, B, big), halo * 0.5) * gain * mix(0.35, 0.95, big);
+        c += tube(d, mix(0.0011, 0.0022, big), px, mix(A, C, big), halo * 0.5) * gain * mix(0.35, 0.95, big);
     }
 
     // восьмиконечная звезда и малые круги на вершинах
@@ -126,7 +129,7 @@ void main() {
         c += tube(ds, 0.0014, px, B, halo * 0.55) * gain * 0.62 * hole * inCircle;
         c += tube(dc, 0.0020, px, B, halo * 0.7) * gain * 0.9;
         float beat = 0.5 + 0.5 * sin(time * 2.2);
-        c += tube(dd, 0.0090 + 0.004 * power * beat, px, A, halo) * gain * 0.85;
+        c += tube(dd, 0.0100 + 0.004 * power * beat, px, C, halo) * gain * 0.95;
     }
 
     // внутренние дуги
@@ -141,7 +144,7 @@ void main() {
         s = fract(a / TAU * 5.0);
         gap = max(min(s - 0.42, 1.0 - s), 0.0) * TAU / 5.0 * r;
         d = length(vec2(gap, r - 0.500));
-        c += tube(d, 0.0022, px, B, halo * 0.6) * gain * 0.9;
+        c += tube(d, 0.0022, px, C, halo * 0.6) * gain * 0.9;
     }
     c += tube(abs(r - 0.455), 0.0028 + 0.0012 * power, px, A, halo * 1.2) * gain;
 
@@ -157,8 +160,7 @@ void main() {
         float rim = smoothstep(0.10, 0.455, r);
         vec3 plasma = mix(B, A, n) * (n * (0.16 + 0.55 * power + 0.18 * hover)) * (0.25 + rim * 0.95);
         plasma += A * pow(rim, 5.0) * (0.20 + 0.40 * power + 0.2 * hover);
-        vec3 base = vec3(0.016, 0.019, 0.036);
-        c = mix(c, c * 0.0 + base + plasma, m);
+        c = mix(c, base.rgb * 0.85 + plasma, m);
         c += tube(abs(r - 0.455), 0.0028 + 0.0012 * power, px, A, halo * 1.2) * gain;
         alpha = m * 0.96;
     }

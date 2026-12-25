@@ -65,7 +65,7 @@ C.ComboBox {
             radius: 13
             spread: 10
             stroke: 1.2
-            fillA: "#f50d101a"
+            fillA: Theme.panel
             glow: 0.30
         }
     }

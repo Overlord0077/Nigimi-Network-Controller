@@ -83,6 +83,19 @@ class _Service:
                 raise WinError(f"Служба {self.name} не запустилась", code)
 
 
+def title(name: str) -> str:
+    """Название службы на языке Windows: «Служба кэша шрифтов Windows» вместо FontCache."""
+    api = winapi.advapi32
+    api.OpenSCManagerW.restype = w.HANDLE
+    api.GetServiceDisplayNameW.argtypes = [w.HANDLE, w.LPCWSTR, w.LPWSTR, ctypes.POINTER(w.DWORD)]
+    api.CloseServiceHandle.argtypes = [w.HANDLE]
+    manager = api.OpenSCManagerW(None, None, 0x1)
+    text, size = ctypes.create_unicode_buffer(256), w.DWORD(256)
+    known = api.GetServiceDisplayNameW(manager, name, text, ctypes.byref(size))
+    api.CloseServiceHandle(manager)
+    return text.value if known else name
+
+
 def running(name: str) -> bool:
     try:
         with _Service(name, QUERY) as service:

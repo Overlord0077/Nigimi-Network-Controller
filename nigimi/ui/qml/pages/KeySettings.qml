@@ -14,7 +14,7 @@ Item {
             Repeater {
                 model: [
                     { key: "show", option: "hotkey_show", icon: "keyboard" },
-                    { key: "game", option: "hotkey_game", icon: "swords" },
+                    { key: "game", option: "hotkey_game", icon: "power" },
                     { key: "strip", option: "hotkey_strip", icon: "move" },
                     { key: "lag", option: "hotkey_lag", icon: "activity" },
                     { key: "free", option: "hotkey_free", icon: "shield-off" }

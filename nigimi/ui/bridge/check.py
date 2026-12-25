@@ -20,7 +20,7 @@ ICONS = {"hertz": "monitor", "hertz_ok": "monitor-check", "driver": "gpu", "driv
          "swap_ok": "layers", "space": "hard-drive", "space_ok": "hard-drive", "hdd": "disc-3", "ssd_ok": "zap",
          "disk_sick": "heart-pulse", "disk_ok": "heart-pulse", "junk": "brush-cleaning", "restart": "power",
          "uptime": "power", "recording": "video-off", "tweaks": "sliders-horizontal", "tweaks_ok": "sliders-horizontal",
-         "startup": "rocket", "battery": "plug-zap", "vpn": "shield", "wifi": "wifi", "slow_cable": "cable",
+         "traces": "wrench", "guard": "shield-off", "startup": "rocket", "battery": "plug-zap", "vpn": "shield", "wifi": "wifi", "slow_cable": "cable",
          "net_ok": "cable", "game_heavy": "gamepad-2", "game_ok": "gamepad-2"}
 WAIT = 5.0  # столько ждём, пока программа закроется сама
 
@@ -98,6 +98,7 @@ class Check(QObject):
             ready["free"] = human(ready["free"])
         if ready.get("size", 0) > 100_000:  # байты, а не гигабайты планки памяти
             ready["size"] = human(ready["size"])
+        ready["names"] = ", ".join(tr(f"tw_{key}") for key in ready.pop("tweaks", ()))
         ready["who"] = ", ".join(f"{name} {human(size)}" for name, size in ready.get("who", ()))
         return ready
 

@@ -23,13 +23,14 @@ Item {
                 required property string icon
                 required property bool danger
                 required property bool busy
+                required property int index
                 width: grid.cell
                 height: grid.cellH
                 padding: 14
                 hoverable: true
                 active: busy
-                tone: danger ? Theme.warn : Theme.accent
-                tone2: danger ? Theme.warn : Theme.accent2
+                tone: danger ? Theme.warn : Theme.turn(index + Math.floor(index / 2))
+                tone2: tone
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: Tr.s["tool_" + key]

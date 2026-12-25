@@ -1,5 +1,6 @@
 """Настройки Windows по-настоящему: включить, проверить, вернуть."""
 
+import ctypes
 import os
 import subprocess
 import sys
@@ -21,7 +22,7 @@ def test_tweaks_apply_and_roll_back(report):
     shown = tweaks.fitting()
     report(f"сборка Windows {tweaks.build()}, подходящих твиков {len(shown)}: {[t.key for t in shown]}")
     for tweak in tweaks.TWEAKS:
-        if tweak.key == "nvidia":
+        if tweak.key == "nvidia" or tweak.group == tweaks.REPAIR:
             continue
         before, state = tweak.snapshot(), tweak.state()
         assert box.set(tweak.key, True) == "on", tweak.key
@@ -37,6 +38,45 @@ def test_tweaks_apply_and_roll_back(report):
             registry.restore(value.hive, value.path, value.name, old)
         assert tweak.snapshot() == before, tweak.key
     assert journal.entries(only_active=True) == []
+
+
+def test_what_foreign_packs_broke_is_repaired_and_can_be_returned(report):
+    journal = Journal()
+    box = tweaks.TweakBox(journal)
+    for tweak in (one for one in tweaks.TWEAKS if one.group == tweaks.REPAIR):
+        before = tweak.snapshot()
+        try:
+            if tweak.key == "fix_timer":
+                tweak._edit("/set", "{current}", "useplatformclock", "yes")
+                tweak._edit("/set", "{current}", "disabledynamictick", "yes")
+            for value in tweak.values:
+                if tweak.key != "fix_services" or value.read() is not None:  # службы, которых здесь нет, не выдумываем
+                    registry.write(value.hive, value.path, value.name, value.off, value.kind)
+            broken = tweak.snapshot()
+            assert tweak.state() == "off", tweak.key
+            report(f"сломано {tweak.key}: {tweak.details() or broken}")
+            assert box.set(tweak.key, True) == "on" and tweak.details() == ""
+            assert all(value.read() in (value.on, None) for value in tweak.values), tweak.key
+            assert box.set(tweak.key, False) == "off" and tweak.snapshot() == broken, tweak.key
+        finally:
+            tweak.restore(before)
+        assert tweak.snapshot() == before, tweak.key
+    assert journal.entries(only_active=True) == []
+
+
+def test_filter_keys_really_change():
+    """Правый Shift, который долго держат: Windows отдаёт то же, что лежит в реестре."""
+    def flags():
+        data = tweaks._SLOW(24)
+        tweaks._spi(0x32, 24, ctypes.byref(data))
+        return data.flags, data.wait
+
+    tweak, was = tweaks.BY_KEY["sticky"], flags()
+    before = tweak.snapshot()
+    tweak.enable()
+    assert flags() == (122, was[1])
+    tweak.restore(before[:2])  # запись прошлой версии Нигими, где про эту настройку ещё не знали
+    assert flags() == (126, was[1])
 
 
 def test_windowed_games_keeps_foreign_settings():

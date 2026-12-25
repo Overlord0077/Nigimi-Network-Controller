@@ -16,7 +16,7 @@ Row {
         name: cell.data_.icon(cell.key) || "circle"
         size: (cell.main ? 15 : 13) * cell.zoom
         weight: 2.4
-        color: cell.data_.plain
+        color: cell.data_.hue(cell.key)
     }
     Label {
         anchors.verticalCenter: parent.verticalCenter
@@ -51,7 +51,7 @@ Row {
         name: cell.data_.icon("beside")
         size: 13 * cell.zoom
         weight: 2.4
-        color: cell.data_.plain
+        color: cell.data_.hue(cell.key)
     }
     MiniText {
         anchors.verticalCenter: parent.verticalCenter

@@ -1,6 +1,7 @@
 """Страница «Саундпад» без Windows: список, клавиши, меню поверх игры, рация и громкость."""
 
 import os
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import QObject, Signal
@@ -385,3 +386,89 @@ def test_key_can_be_removed(desk):
     desk.setKey(key, "F9")
     desk.setKey(key, "")
     assert desk.rows.rows()[0]["combo"] == "" and f"sound:{key}" not in desk.keys({})[0]
+
+
+# --- новые звуки ---------------------------------------------------------------------------------
+
+@pytest.fixture
+def home(desk, tmp_path, monkeypatch):
+    """Папка «Музыка» и поиск, который работает без Windows: каждый файл длится 5 секунд, а «битый» не открывается."""
+    folder = tmp_path / "Музыка"
+    folder.mkdir()
+    monkeypatch.setattr(page, "winapi", SimpleNamespace(WINDOWS=True, may_open=lambda _path: True))
+    monkeypatch.setattr(page.com, "inside", lambda job: job)
+    monkeypatch.setattr(page.library, "own_folders", lambda: [str(folder)])
+    monkeypatch.setattr(page.library, "other_places", lambda _games, _known: ([], []))
+    monkeypatch.setattr(page.library, "soundpad", list)
+    monkeypatch.setattr(page.library, "BREATH", 0)
+    monkeypatch.setattr(page.library, "WET", 0)
+    desk._scout._measure = measure = lambda path: 0.0 if "битый" in path else 5.0
+    monkeypatch.setattr(page, "measure", measure)
+    yield folder
+    desk.look(False)
+
+
+def test_music_is_taken_during_a_game(desk, home, tmp_path):
+    desk._game.current = object()
+    song = tmp_path / "другая папка" / "Гимн.mp3"
+    song.parent.mkdir()
+    song.write_bytes(b"x")
+    places = []
+    desk.arrived.connect(places.append)
+    desk.bring([str(song)], asked=True)
+    assert names(desk) == ["Гимн"] and desk.rows.rows()[0]["fresh"] and places == [0]
+    assert desk.told == [("ok", f"{i18n.tr('snd_added', n=1)}. {i18n.tr('snd_drop_tip')}")]
+    desk.bring([str(song)])
+    assert names(desk) == ["Гимн"] and desk.told[-1] == ("ok", i18n.tr("snd_added", n=1))  # подсказка одна на всю жизнь
+
+
+def test_brought_sound_is_seen_whatever_was_on_the_page(desk, home, tmp_path):
+    desk.put("старый.mp3")
+    (tmp_path / "Гимн.mp3").write_bytes(b"x")
+    desk.setView("stars")
+    desk.search("кот")
+    desk.bring([str(tmp_path / "Гимн.mp3")])
+    assert desk.view == "mine" and desk.query == "" and names(desk) == ["Гимн", "старый"]
+
+
+def test_what_does_not_fit_is_told(desk, home, tmp_path):
+    for name in ("битый.mp3", "фото.png", "Гимн.mp3"):
+        (tmp_path / name).write_bytes(b"x")
+    assert desk.fits([str(tmp_path / "Гимн.mp3")]) and desk.fits([str(home)]) and not desk.fits([str(tmp_path / "фото.png")])
+    desk.bring([str(tmp_path / "битый.mp3"), str(tmp_path / "фото.png")])
+    assert desk.told[-1][0] == "warn" and names(desk) == []
+    desk.bring([str(tmp_path / "битый.mp3"), str(tmp_path / "Гимн.mp3")])
+    assert desk.told[-1][0] == "warn" and names(desk) == ["Гимн"]
+    desk.bring([str(home)])
+    assert desk.told[-1] == ("warn", i18n.tr("snd_folder_none"))
+
+
+def test_folder_of_the_running_game_is_left_alone(desk, home, monkeypatch):
+    monkeypatch.setattr(page.winapi, "may_open", lambda _path: False)
+    desk.bring([str(home)])
+    assert desk.told == [("info", i18n.tr("snd_game_folder"))] and not desk.scanning
+
+
+def test_search_during_a_game_says_what_is_left(desk, home):
+    (home / "Песня.mp3").write_bytes(b"x")
+    desk._game.current = object()
+    desk.scan(True)
+    assert names(desk) == ["Песня"] and desk.told[-1] == ("ok", f"{i18n.tr('snd_found', n=1)}. {i18n.tr('snd_later')}")
+    desk._game.current = None
+    desk.scan(True)
+    assert desk.told[-1] == ("ok", i18n.tr("snd_found_none"))
+
+
+def test_downloaded_file_appears_by_itself(desk, home):
+    (home / "Песня.mp3").write_bytes(b"x")
+    desk.look(True)
+    assert names(desk) == ["Песня"] and not desk.rows.rows()[0]["fresh"]  # весь первый список новинкой не считается
+    desk._peep()
+    assert names(desk) == ["Песня"]
+    (home / "Гимн.mp3").write_bytes(b"x")
+    os.utime(home, ns=(7, 7))
+    desk._peep()
+    assert sorted(names(desk)) == ["Гимн", "Песня"] and next(r for r in desk.rows.rows() if r["name"] == "Гимн")["fresh"]
+    assert desk._watch.isActive()
+    desk.look(False)
+    assert not desk._watch.isActive()

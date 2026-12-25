@@ -23,11 +23,11 @@ jobs:
           - part: сеть
             files: tests/windows/test_net.py
           - part: система
-            files: tests --ignore=tests/windows/test_net.py --ignore=tests/windows/test_sound.py --ignore=tests/windows/test_keys.py
+            files: tests --ignore=tests/windows/test_net.py --ignore=tests/windows/test_sound.py --ignore=tests/windows/test_keys.py --ignore=tests/windows/test_drop.py
           - part: звук
             files: tests/windows/test_sound.py
           - part: клавиши
-            files: tests/windows/test_keys.py
+            files: tests/windows/test_keys.py tests/windows/test_drop.py
     env:
       PYTHONUTF8: "1"
     steps:

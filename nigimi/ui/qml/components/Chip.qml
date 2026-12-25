@@ -9,6 +9,9 @@ Item {
     property bool filled: true
     property bool selectable: false
     property bool selected: false
+    // у кнопки выбора может быть свой цвет, тогда он виден и до щелчка
+    readonly property bool own: selectable && tone !== Theme.dim
+    readonly property color lead: own ? tone : Theme.accent
     signal clicked()
 
     implicitHeight: selectable ? 32 : 24
@@ -26,10 +29,10 @@ Item {
         radius: height / 2
         spread: 7
         stroke: root.activeFocus ? 2 : 1.2
-        colorA: root.selected ? Theme.accent : Theme.lineHi
-        colorB: root.selected ? Theme.accent2 : Theme.lineHi
+        colorA: root.selected ? root.lead : Theme.mix(Theme.lineHi, root.lead, root.own ? 0.30 : 0)
+        colorB: root.selected ? (root.own ? root.lead : Theme.accent2) : Theme.lineHi
         lineAlpha: root.selected ? 1 : (area.containsMouse ? 1 : 0.7)
-        fillA: root.selected ? Theme.alpha(Theme.accent, 0.20) : Theme.alpha(Theme.accent, area.containsMouse ? 0.08 : 0.0)
+        fillA: Theme.alpha(root.lead, root.selected ? 0.20 : (area.containsMouse ? 0.10 : 0))
         glow: root.selected ? 0.42 : 0
         inner: root.selected ? 0.18 : 0
     }
@@ -59,7 +62,7 @@ Item {
             text: root.text
             font.pixelSize: root.selectable ? 13 : 12
             font.weight: Font.Medium
-            color: root.selectable ? (root.selected ? Theme.text : Theme.dim) : Theme.mix(root.tone, Qt.color("#ffffff"), 0.18)
+            color: root.selectable ? (root.selected ? Theme.text : (root.own ? Theme.mix(Theme.dim, root.tone, 0.75) : root.tone)) : Theme.mix(root.tone, Qt.color("#ffffff"), 0.18)
         }
     }
     MouseArea {

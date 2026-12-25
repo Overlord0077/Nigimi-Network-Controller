@@ -178,10 +178,21 @@ def restart(_context: Context) -> list[Finding]:
 
 
 def windows_settings(_context: Context) -> list[Finding]:
-    off = [tweak.key for tweak in tweaks.fitting() if tweak.recommended and tweak.state() != tweaks.ON]
+    off = [tweak.key for tweak in tweaks.fitting()
+           if tweak.recommended and tweak.group != tweaks.REPAIR and tweak.state() != tweaks.ON]
     if "game_dvr" in off:
         return [Finding("recording", WARN, {}, "tweak:game_dvr")]
     return [Finding("tweaks", TIP, {"n": len(off)}, "page:tweaks")] if off else [Finding("tweaks_ok", GOOD)]
+
+
+def traces(_context: Context) -> list[Finding]:
+    """Что сломали сборки «для FPS» и файлы .reg из интернета."""
+    found = [tweak.key for tweak in tweaks.fitting() if tweak.group == tweaks.REPAIR and tweak.state() != tweaks.ON]
+    return [Finding("traces", WARN, {"n": len(found), "tweaks": found}, "page:tweaks:repair")] if found else []
+
+
+def guard(_context: Context) -> list[Finding]:
+    return [Finding("guard", WARN, {}, "open:windowsdefender:")] if hardware.guarded() is False else []
 
 
 def startup_load(_context: Context) -> list[Finding]:
@@ -229,7 +240,7 @@ def game_settings(context: Context) -> list[Finding]:
 
 CHECKS: tuple[Callable[[Context], list[Finding]], ...] = (
     screen_rate, video_driver, heat, memory_used, memory_sticks, page_file, disk_kind, disk_space, disk_health,
-    battery, network, restart, windows_settings, startup_load, game_settings, junk)
+    battery, network, restart, guard, traces, windows_settings, startup_load, game_settings, junk)
 
 
 def run(context: Context, progress: Callable[[float], None] = lambda _share: None,

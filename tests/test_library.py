@@ -5,6 +5,7 @@ import os
 import pytest
 
 from nigimi.sound import library
+from nigimi.sound.shelf import Shelf
 from nigimi.system import winapi
 
 
@@ -122,3 +123,87 @@ def test_running_game_is_not_opened(tmp_path, monkeypatch):
     make(tmp_path, "Игра/песня.mp3")
     monkeypatch.setattr(winapi, "may_open", lambda path: "Игра" not in path)
     assert library.Judge([str(tmp_path)], []).owner(str(tmp_path / "Игра" / "песня.mp3")) == str(tmp_path / "Игра")
+
+
+# --- поиск по местам ---------------------------------------------------------------------------------
+
+@pytest.fixture
+def scout(tmp_path, monkeypatch):
+    """Обходчик, для которого дом человека лежит в папке «дом», а второй диск в папке «диск»."""
+    home, disk = tmp_path / "дом", tmp_path / "диск"
+    home.mkdir()
+    disk.mkdir()
+    monkeypatch.setattr(library, "own_folders", lambda: [str(home)])
+    monkeypatch.setattr(library, "other_places", lambda _games, _known: ([str(disk)], []))
+    monkeypatch.setattr(library, "soundpad", list)
+    monkeypatch.setattr(library, "BREATH", 0)
+    one = library.Scout(Shelf(), lambda path: 0.0 if "битый" in path else 5.0)
+    one.home, one.disk, one.shelf = home, disk, one._shelf
+    one.titles = lambda: sorted(library.title(sound.path) for sound in one.shelf.all())
+    return one
+
+
+def quiet(_place=""):
+    pass
+
+
+def test_game_leaves_other_disks_for_later(scout):
+    make(scout.home, "скачал.mp3")
+    make(scout.disk, "музыка/песня.mp3")
+    assert not scout.run([], lambda: False, lambda: False, quiet)  # идёт игра
+    assert scout.titles() == ["скачал"] and scout.fresh == 1
+    assert scout.run([], lambda: True, lambda: False, quiet)
+    assert scout.titles() == ["песня", "скачал"]
+
+
+def test_game_started_in_the_middle_stops_only_other_disks(scout):
+    make(scout.home, "a.mp3", "b.mp3")
+    make(scout.disk, "1/c.mp3", "2/d.mp3")
+    free = iter([True] * 4)
+    assert not scout.run([], lambda: next(free, False), lambda: False, quiet)
+    assert {"a", "b"} <= set(scout.titles()) and len(scout.titles()) < 4
+
+
+def test_download_is_noticed_when_it_is_finished(scout, monkeypatch):
+    make(scout.home, "старый.mp3", "глубоко/внутри.mp3")
+    now = 2_000_000_000
+    monkeypatch.setattr(library.time, "time", lambda: now)
+    os.utime(scout.home / "старый.mp3", (now - 100, now - 100))
+    before = library.marks([str(scout.home)])
+    assert set(before) == {str(scout.home), str(scout.home / "глубоко")}
+    assert not scout.glance(before) and scout.titles() == ["внутри", "старый"]
+    make(scout.home, "качаю.mp3")
+    os.utime(scout.home / "качаю.mp3", (now - 1, now - 1))
+    os.utime(scout.home, ns=(5, 5))
+    after = library.marks([str(scout.home)])
+    assert after[str(scout.home)] != before[str(scout.home)]
+    assert scout.glance([str(scout.home)]) and "качаю" not in scout.titles()  # ещё пишется
+    now += 10
+    assert not scout.glance([str(scout.home)]) and "качаю" in scout.titles()
+    assert next(one for one in scout.shelf.all() if "качаю" in one.path).added == now
+
+
+def test_brought_files_and_folders(scout, tmp_path):
+    make(tmp_path, "моё/гимн.mp3", "моё/ещё/марш.wav", "моё/фото.png", "пусто/читай.txt", "один.mp3", "битый.mp3", "текст.txt")
+    keys, bad = scout.bring([str(tmp_path / name) for name in ("моё", "пусто", "один.mp3", "битый.mp3", "текст.txt")],
+                            lambda: False, quiet)
+    assert scout.titles() == ["гимн", "марш", "один"] and len(keys) == 3 and bad == 2
+    assert scout.shelf.folders == [str(tmp_path / "моё")]  # пустую папку запоминать незачем
+    assert [library.title(one.path) for one in scout.shelf.all() if one.picked] == ["один"]
+
+
+def test_brought_sound_comes_back_after_it_was_removed(scout, tmp_path):
+    make(tmp_path, "гимн.mp3")
+    path = str(tmp_path / "гимн.mp3")
+    [key], _bad = scout.bring([path], lambda: False, quiet)
+    scout.shelf.hide(key)
+    assert scout.titles() == []
+    assert scout.bring([path], lambda: False, quiet) == ([key], 0) and scout.titles() == ["гимн"]
+
+
+def test_file_that_did_not_open_is_tried_again(scout, tmp_path):
+    make(tmp_path, "гимн.mp3")
+    path, scout._measure = str(tmp_path / "гимн.mp3"), lambda _path: 0.0
+    assert scout.bring([path], lambda: False, quiet) == ([], 1)
+    scout._measure = lambda _path: 7.0  # поставил недостающий кодек
+    assert scout.bring([path], lambda: False, quiet)[1] == 0 and scout.titles() == ["гимн"]

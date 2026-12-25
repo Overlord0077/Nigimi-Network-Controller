@@ -32,8 +32,8 @@ Item {
         lineAlpha: root.hot ? 1 : Math.min(1, root.back * 1.4)
         colorA: root.lamp
         colorB: Theme.accent2
-        fillA: Qt.rgba(0.04, 0.05, 0.09, root.back)
-        fillB: Qt.rgba(0.03, 0.035, 0.07, root.back)
+        fillA: Theme.alpha(Theme.surfaceSolid, root.back)
+        fillB: Theme.alpha(Theme.bg, root.back)
     }
     Row {
         id: flow
@@ -44,14 +44,14 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.max((root.lead === "fps" ? 110 : 82) * root.zoom, big.x + big.width + unit.width + 5 * root.zoom, under.width)
             height: 46 * root.zoom
-            Icon { id: whose; visible: root.lead === "fps"; anchors { left: parent.left; verticalCenter: big.verticalCenter } name: numbers.icon("fps"); size: 20 * root.zoom; weight: 2.2; color: numbers.plain }
+            Icon { id: whose; visible: root.lead === "fps"; anchors { left: parent.left; verticalCenter: big.verticalCenter } name: numbers.icon("fps"); size: 20 * root.zoom; weight: 2.2; color: numbers.hue("fps") }
             MiniText { id: big; anchors { left: whose.visible ? whose.right : parent.left; leftMargin: whose.visible ? 7 * root.zoom : 0; top: parent.top } text: root.lead === "ping" ? Fmt.ms(Stats.ping) : numbers.value(root.lead); font.pixelSize: 27 * root.zoom; color: numbers.tone(root.lead) }
             Label { id: unit; anchors { left: big.right; leftMargin: 5 * root.zoom; baseline: big.baseline } text: numbers.unit(root.lead); font.pixelSize: 11 * root.zoom; color: Theme.dim }
             Row {
                 id: under
                 anchors { left: parent.left; bottom: parent.bottom }
                 spacing: 4 * root.zoom
-                Icon { visible: root.lead === "fps" && numbers.both; anchors.verticalCenter: parent.verticalCenter; name: numbers.icon("beside"); size: 12 * root.zoom; weight: 2.2; color: numbers.plain }
+                Icon { visible: root.lead === "fps" && numbers.both; anchors.verticalCenter: parent.verticalCenter; name: numbers.icon("beside"); size: 12 * root.zoom; weight: 2.2; color: numbers.hue("fps") }
                 Label { visible: root.lead === "fps" && numbers.both; text: Fmt.ms(numbers.beside); font.pixelSize: 11 * root.zoom; font.weight: Font.DemiBold; color: numbers.counting ? Theme.text : Theme.dim; rightPadding: 6 * root.zoom }
                 Label { visible: root.lead === "fps" && root.picked.indexOf("low") >= 0; text: "1%"; font.pixelSize: 11 * root.zoom; color: Theme.dim }
                 Label { visible: root.lead === "fps" && root.picked.indexOf("low") >= 0; text: numbers.value("low"); font.pixelSize: 11 * root.zoom; font.weight: Font.DemiBold; color: numbers.tone("low") }

@@ -6,6 +6,13 @@ Item {
     id: tab
     readonly property int gap: 12
     Component.onDestruction: Sounds.search("")
+    Connections {
+        target: Sounds
+        function onArrived(at) {
+            if (Sounds.query === "") query.text = ""
+            list.positionViewAtIndex(at, ListView.Center)
+        }
+    }
 
     SoundStart {
         id: start

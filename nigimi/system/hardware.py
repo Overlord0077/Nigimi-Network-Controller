@@ -5,9 +5,12 @@ from __future__ import annotations
 import ctypes
 import json
 import struct
+import time
 from ctypes import wintypes as w
 from dataclasses import dataclass
 from datetime import date
+
+import psutil
 
 from ..core import log
 from . import registry, tools, winapi
@@ -149,6 +152,19 @@ def driver() -> Driver | None:
 class _POWER(ctypes.Structure):
     _fields_ = [("cable", ctypes.c_ubyte), ("battery", ctypes.c_ubyte), ("percent", ctypes.c_ubyte),
                 ("saver", ctypes.c_ubyte), ("left", ctypes.c_uint32), ("full", ctypes.c_uint32)]
+
+
+def guarded() -> bool | None:
+    """Работает ли хоть какой-нибудь антивирус. None: Windows не сказала."""
+    try:
+        ask = ctypes.WinDLL("wscapi").WscGetSecurityProviderHealth
+    except OSError:  # на серверной Windows центра безопасности нет
+        return None
+    health = ctypes.c_int()
+    code = ask(4, ctypes.byref(health))
+    if code < 0 or (code == 1 and time.time() - psutil.boot_time() < 600):
+        return None  # после включения компьютера центр безопасности запускается не сразу
+    return health.value != 2
 
 
 def on_battery() -> bool:

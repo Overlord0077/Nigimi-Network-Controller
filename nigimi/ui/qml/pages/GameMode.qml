@@ -47,7 +47,7 @@ Item {
                     icon: icon_
                     divider: index < Game.steps.count - 1
                     lit: on
-                    tone: !Game.active ? Theme.accent : (state_ === "fail" ? Theme.mute : (state_ === "ok" ? Theme.ok : Theme.accent))
+                    tone: !Game.active ? Theme.turn(index) : (state_ === "fail" ? Theme.mute : (state_ === "ok" ? Theme.ok : Theme.accent))
                     title: Tr.s["step_" + key]
                     text: Game.active && detail !== "" ? detail : Tr.s["step_" + key + "_text"]
                     Icon {

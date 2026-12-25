@@ -13,6 +13,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorB;
     vec4 base;
     float corner;
+    vec4 colorC;
+    vec4 far;
 };
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -46,14 +48,17 @@ vec3 petals(vec2 uv, float cell, float speed, float seed) {
     d = max(d, -notch);
     float soft = 1.0 + cell / 90.0;
     float body = 1.0 - smoothstep(-soft, soft, d);
-    vec3 tint = mix(colorA.rgb, colorB.rgb, hash(id + 6.3) * 0.75);
+    float kind = hash(id + 6.3);                          // у сакуры каждый пятый это молодой лист
+    vec3 tint = kind > 0.80 ? colorC.rgb : mix(colorA.rgb, colorB.rgb, kind * 0.7);
     tint = mix(tint, vec3(1.0), 0.22 * (1.0 - t));
     return tint * (body * (0.40 + 0.35 * flip) + exp(-max(d, 0.0) / (r * 0.55)) * 0.10);
 }
 
 void main() {
     vec2 uv = qt_TexCoord0 * size;
-    vec3 c = base.rgb;
+    // у окна два тёмных цвета, а в дальнем углу отсвет третьего: так видна глубина
+    vec3 c = mix(base.rgb, far.rgb, smoothstep(0.10, 0.95, dot(qt_TexCoord0, vec2(0.40, 0.60))));
+    c += colorC.rgb * exp(-length((qt_TexCoord0 - 1.0) * size / size.y) * 2.4) * (0.060 + 0.030 * power);
     float dist = length((uv - origin) / size.y * vec2(0.75, 1.0));
     float veil = noise(uv / 340.0 + vec2(time * 0.03, -time * 0.02));
     c += colorB.rgb * smoothstep(0.30, 1.0, veil) * smoothstep(1.6, 0.2, dist) * (0.13 + 0.06 * power);

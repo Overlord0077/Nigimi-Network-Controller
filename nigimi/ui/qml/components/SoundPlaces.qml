@@ -7,7 +7,7 @@ C.Popup {
     width: 460
     padding: 16
     implicitHeight: contentItem.implicitHeight + 32
-    background: NeonRect { radius: 16; spread: 10; stroke: 1.2; fillA: "#fa0d101a"; glow: 0.35 }
+    background: NeonRect { radius: 16; spread: 10; stroke: 1.2; fillA: Theme.panel; glow: 0.35 }
     contentItem: Column {
         spacing: 10
         Label { width: parent.width; text: Tr.s.snd_places_text; color: Theme.dim; font.pixelSize: 12; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.15 }

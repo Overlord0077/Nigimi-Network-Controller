@@ -16,7 +16,7 @@ Window {
 
     readonly property var pages: [
         { key: "dashboard", icon: "layout-dashboard" },
-        { key: "game", icon: "swords" },
+        { key: "game", icon: "zap" },
         { key: "sounds", icon: "music" },
         { key: "profiles", icon: "gamepad-2" },
         { key: "pc", icon: "gauge" },

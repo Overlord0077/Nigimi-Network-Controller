@@ -13,6 +13,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorB;
     vec4 base;
     float corner;
+    vec4 colorC;
+    vec4 far;
 };
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -48,12 +50,14 @@ vec3 fall(vec2 uv, vec2 cell, float speed, float seed) {
     float d = rune(q, hash(id + swap) * 97.0) * cell.y * 0.36;
     float ink = 1.0 - smoothstep(0.45, 1.35, d);
     float first = exp(-back / 0.7);
-    return mix(mix(colorB.rgb, colorA.rgb, trail), vec3(1.0), first * 0.55) * (ink + exp(-d / 3.0) * 0.16) * trail;
+    return mix(mix(colorB.rgb, colorA.rgb, trail), mix(colorC.rgb, vec3(1.0), 0.25), first * 0.85) * (ink + exp(-d / 3.0) * 0.16) * trail;
 }
 
 void main() {
     vec2 uv = qt_TexCoord0 * size;
-    vec3 c = base.rgb;
+    // у окна два тёмных цвета, а в дальнем углу отсвет третьего: так видна глубина
+    vec3 c = mix(base.rgb, far.rgb, smoothstep(0.10, 0.95, dot(qt_TexCoord0, vec2(0.40, 0.60))));
+    c += colorC.rgb * exp(-length((qt_TexCoord0 - 1.0) * size / size.y) * 2.4) * (0.060 + 0.030 * power);
     float dist = length((uv - origin) / size.y * vec2(0.75, 1.0));
     c += colorB.rgb * exp(-dist * 1.6) * (0.085 + 0.05 * power);
     c += colorA.rgb * exp(-dist * 3.2) * (0.080 + 0.10 * power);

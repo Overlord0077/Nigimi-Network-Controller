@@ -12,7 +12,7 @@ FocusScope {
 
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
-    Accessible.name: caption + ". " + stateText
+    Accessible.name: caption + ". " + stateText.replace("\n", " ")
     Accessible.onPressAction: root.triggered()
     Keys.onReturnPressed: root.triggered()
     Keys.onSpacePressed: root.triggered()
@@ -52,7 +52,9 @@ FocusScope {
         property real scaleR: 0.82
         property color colorA: Theme.accent
         property color colorB: Theme.accent2
+        property color colorC: Theme.spark
         property color colorOn: Theme.ok
+        property color base: Theme.bg
         fragmentShader: "../../shaders/core.frag.qsb"
     }
 
@@ -62,7 +64,7 @@ FocusScope {
         width: parent.width * 0.36
         Icon {
             anchors.horizontalCenter: parent.horizontalCenter
-            name: root.active ? "swords" : "power"
+            name: "power"
             size: 26
             weight: 1.8
             color: root.active ? Theme.ok : Theme.accent
@@ -71,11 +73,12 @@ FocusScope {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             text: root.stateText
-            font.pixelSize: 27
+            font.pixelSize: lineCount > 1 ? 23 : 27
             font.weight: Font.Bold
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 14
-            color: "#ffffff"
+            lineHeight: 0.92
+            color: Theme.text
         }
         Label {
             width: parent.width

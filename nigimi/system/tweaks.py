@@ -13,11 +13,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..core import log
-from . import nvidia, registry, winapi
+from . import nvidia, registry, services, tools, winapi
 from .registry import DWORD, SZ
 
 LOG = log.get("tweaks")
 ON, OFF, MIXED = "on", "off", "mixed"
+REPAIR = "repair"  # то, что сломали чужие сборки «для FPS»
 
 
 @dataclass(frozen=True)
@@ -69,9 +70,15 @@ class Tweak:
         self._finish(False)
 
     def restore(self, before: list) -> None:
-        for value, old in zip(self.values, before):
+        """Как было до нас. Значения, которых прошлая версия Нигими не знала, возвращает к обычным."""
+        usual = [None if value.off is None else (value.off, value.kind) for value in self.values]
+        for value, old in zip(self.values, [*before, *usual[len(before):]]):
             registry.restore(value.hive, value.path, value.name, old)
         self._finish(self.state() == ON)
+
+    def details(self) -> str:
+        """Что именно не так, словами самой Windows."""
+        return ""
 
     def _finish(self, on: bool) -> None:
         if self.after:
@@ -122,6 +129,73 @@ class NvidiaProfile(Tweak):
         nvidia.write({str(number): before[0].get(str(number)) for number in nvidia.WANTED})
 
 
+# --- починка после чужих сборок ---------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Repair(Tweak):
+    """Наоборот: off здесь то, что записала чужая сборка, а on то, что бывает у чистой Windows. None: значения нет."""
+
+    whole: bool = False  # сломано, только если испорчено всё сразу
+
+    def _broken(self) -> list[Value]:
+        bad = [value for value in self.values if value.read() == value.off]
+        return bad if len(bad) == len(self.values) or not self.whole else []
+
+    def state(self) -> str:
+        return OFF if self._broken() else ON
+
+    def enable(self) -> None:
+        for value in self._broken():
+            registry.restore(value.hive, value.path, value.name, None if value.on is None else (value.on, value.kind))
+        self._finish(True)
+
+    def disable(self) -> None:
+        """Ломать нарочно незачем: выключить починку значит только вернуть то, что было до неё."""
+
+
+class Services(Repair):
+    """Выключенные службы Windows. Здесь видно, какие именно: выключить их мог и сам человек."""
+
+    def details(self) -> str:
+        return ", ".join(services.title(value.path.rpartition("\\")[2]) for value in self._broken())
+
+
+class Clock(Tweak):
+    """Отладочные настройки таймера. Лежат не в обычном реестре, а в загрузчике, поэтому меняет их bcdedit."""
+
+    ROOT = r"BCD00000000\Objects"
+    NAMES = {"260000a2": "useplatformclock", "260000a4": "useplatformtick", "260000a5": "disabledynamictick"}
+
+    def snapshot(self) -> list:
+        """Какие из них включены: [запись загрузчика, настройка]."""
+        return [[boot, name] for boot in registry.subkeys("HKLM", self.ROOT) for code, name in self.NAMES.items()
+                if (found := registry.read("HKLM", rf"{self.ROOT}\{boot}\Elements\{code}", "Element")) and any(found[0])]
+
+    def state(self) -> str:
+        return OFF if self.snapshot() else ON
+
+    def enable(self) -> None:
+        self.restore([])
+
+    def disable(self) -> None:
+        """Как и у остальной починки, делать здесь нечего."""
+
+    def restore(self, before: list) -> None:
+        now = self.snapshot()
+        for boot, name in now:
+            if [boot, name] not in before:
+                self._edit("/deletevalue", boot, name)
+        for boot, name in before:
+            if [boot, name] not in now:
+                self._edit("/set", boot, name, "yes")
+
+    @staticmethod
+    def _edit(*args: str) -> None:
+        done = tools.run(winapi.system_exe("bcdedit.exe"), *args, timeout=20)
+        if done.returncode:
+            raise winapi.WinError(f"bcdedit {args[0]} {args[2]}", done.returncode)
+
+
 # --- то, что должно подействовать сразу, без перезахода -------------------------------------
 
 def _spi(action: int, number: int, data) -> None:
@@ -140,12 +214,18 @@ class _KEYS(ctypes.Structure):
     _fields_ = [("size", ctypes.c_uint32), ("flags", ctypes.c_uint32)]
 
 
+class _SLOW(ctypes.Structure):  # FILTERKEYS
+    _fields_ = [(name, ctypes.c_uint32) for name in ("size", "flags", "wait", "delay", "again", "bounce")]
+
+
 def _sticky(_on: bool) -> None:
-    for action, path in ((0x003B, "StickyKeys"), (0x0035, "ToggleKeys")):
+    for action, path, data in ((0x003B, "StickyKeys", _KEYS(8)), (0x0035, "ToggleKeys", _KEYS(8)),
+                               (0x0033, "Keyboard Response", _SLOW(24))):
         found = registry.read("HKCU", rf"Control Panel\Accessibility\{path}", "Flags")
         if found and str(found[0]).isdigit():
-            data = _KEYS(8, int(found[0]))
-            _spi(action, 8, ctypes.byref(data))
+            _spi(action - 1, data.size, ctypes.byref(data))  # задержки у клавиш свои, меняем только признаки
+            data.flags = int(found[0])
+            _spi(action, data.size, ctypes.byref(data))
 
 
 def _menu(_on: bool) -> None:
@@ -200,10 +280,20 @@ def _hags_fits() -> bool:
     return hags_caps()[0]
 
 
+def _sleeps() -> bool:
+    """Умеет ли компьютер засыпать на диск: без этого быстрого запуска не бывает."""
+    found = registry.read("HKLM", r"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled")
+    return bool(found and found[0])
+
+
 CDM = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
 ADVANCED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
 DELIVERY = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization"
 BITS = r"SOFTWARE\Policies\Microsoft\Windows\BITS"
+MEMORY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"
+# службы, которые любят выключать сборки, и как они запускаются у чистой Windows: 2 вместе с ней, 3 по требованию
+USUAL = {"SysMain": 2, "FontCache": 2, "WbioSrvc": 3, "stisvc": 3, "GraphicsPerfSvc": 3, "wuauserv": 3,
+         "XblAuthManager": 3, "XblGameSave": 3, "XboxNetApiSvc": 3, "XboxGipSvc": 3}
 CALM = 4000  # килобит в секунду: полмегабайта, обновления браузера дойдут, а игра не заметит
 
 TWEAKS: tuple[Tweak, ...] = (
@@ -231,6 +321,7 @@ TWEAKS: tuple[Tweak, ...] = (
     Tweak("sticky", "input", "keyboard", (
         Value("HKCU", r"Control Panel\Accessibility\StickyKeys", "Flags", "506", "510", SZ),
         Value("HKCU", r"Control Panel\Accessibility\ToggleKeys", "Flags", "58", "62", SZ),
+        Value("HKCU", r"Control Panel\Accessibility\Keyboard Response", "Flags", "122", "126", SZ),
     ), recommended=True, after=_sticky),
     Tweak("delivery", "background", "cloud-download", (
         Value("HKLM", DELIVERY, "DODownloadMode", 0),
@@ -251,6 +342,12 @@ TWEAKS: tuple[Tweak, ...] = (
     Tweak("widgets", "background", "panel-top", (
         Value("HKLM", r"SOFTWARE\Policies\Microsoft\Dsh", "AllowNewsAndInterests", 0),
     ), relogin=True, build=22000),
+    Tweak("drivers", "background", "gpu", (
+        Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", "ExcludeWUDriversInQualityUpdate", 1),
+    )),
+    Tweak("fast_start", "background", "power", (
+        Value("HKLM", r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0, 1, missing=1),
+    ), fits=_sleeps),
     Tweak("ads", "quiet", "megaphone-off", (
         Value("HKCU", CDM, "SystemPaneSuggestionsEnabled", 0, 1, missing=1),
         Value("HKCU", CDM, "SilentInstalledAppsEnabled", 0, 1, missing=1),
@@ -265,6 +362,14 @@ TWEAKS: tuple[Tweak, ...] = (
     Tweak("web_search", "quiet", "search", (
         Value("HKCU", r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", 1),
     ), relogin=True),
+    Tweak("reports", "quiet", "eye-off", (
+        Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry", 1),
+        Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "DoNotShowFeedbackNotifications", 1),
+        Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "PublishUserActivities", 0),
+        Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\System", "UploadUserActivities", 0),
+        Value("HKLM", r"SOFTWARE\Policies\Microsoft\Windows\AdvertisingInfo", "DisabledByGroupPolicy", 1),
+        Value("HKCU", r"Software\Policies\Microsoft\Windows\CloudContent", "DisableTailoredExperiencesWithDiagnosticData", 1),
+    )),
     Tweak("transparency", "look", "sparkles", (
         Value("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 0, 1,
               missing=1),
@@ -272,9 +377,26 @@ TWEAKS: tuple[Tweak, ...] = (
     Tweak("menu_delay", "look", "zap", (
         Value("HKCU", r"Control Panel\Desktop", "MenuShowDelay", "0", "400", SZ, "400"),
     ), after=_menu),
+    Clock("fix_timer", REPAIR, "timer", recommended=True, reboot=True),
+    Repair("fix_care", REPAIR, "heart-pulse", (
+        Value("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance", "MaintenanceDisabled", None, 1),
+    ), recommended=True),
+    Repair("fix_marks", REPAIR, "shield", (
+        Value("HKCU", r"Software\Microsoft\Windows\CurrentVersion\Policies\Attachments", "SaveZoneInformation", None, 1),
+    ), recommended=True),
+    Repair("fix_cpu", REPAIR, "cpu", (
+        Value("HKLM", MEMORY, "FeatureSettingsOverride", None, 3),
+        Value("HKLM", MEMORY, "FeatureSettingsOverrideMask", None, 3),
+    ), reboot=True, whole=True),
+    Services("fix_services", REPAIR, "server", tuple(
+        Value("HKLM", rf"SYSTEM\CurrentControlSet\Services\{name}", "Start", start, 4) for name, start in USUAL.items()
+    ), reboot=True),
+    Repair("fix_close", REPAIR, "app-window", (
+        Value("HKCU", r"Control Panel\Desktop", "AutoEndTasks", None, "1", SZ),
+    ), relogin=True),
 )
 BY_KEY = {tweak.key: tweak for tweak in TWEAKS}
-GROUPS = ("games", "input", "background", "quiet", "look")
+GROUPS = ("games", "input", "background", "quiet", "look", REPAIR)
 
 
 def build() -> int:
@@ -323,7 +445,7 @@ class TweakBox:
             else:
                 tweak.disable()
         state = tweak.state()
-        if (state == ON) != on:
+        if (state == ON) != on and (on or tweak.group != REPAIR):
             raise OSError("Windows не приняла настройку")
         return state
 

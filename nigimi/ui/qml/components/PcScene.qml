@@ -27,7 +27,7 @@ Item {
             key: "screen"; scene: root
             x: 0; y: 28; width: 250; height: 150; radius: 9
             pillX: 8; pillY: 8
-            Rectangle { anchors { fill: parent; margins: 6 } radius: 5; color: "#8005070d"; border.width: 1; border.color: Theme.alpha(Theme.lineHi, 0.5) }
+            Rectangle { anchors { fill: parent; margins: 6 } radius: 5; color: Theme.well; border.width: 1; border.color: Theme.alpha(Theme.lineHi, 0.5) }
         }
         Rectangle { x: 113; y: 180; width: 24; height: 20; color: Theme.alpha(root.frame, 0.35) }
         Rectangle { x: 76; y: 199; width: 98; height: 7; radius: 3.5; color: Theme.alpha(root.frame, 0.35); border.width: 1; border.color: Theme.alpha(root.frame, 0.8) }
@@ -64,7 +64,7 @@ Item {
         }
 
         // --- системный блок -------------------------------------------------------------------------
-        Rectangle { x: 294; y: 0; width: 272; height: 304; radius: 14; color: "#7a070911"; border.width: 1.5; border.color: Theme.alpha(root.frame, 0.9) }
+        Rectangle { x: 294; y: 0; width: 272; height: 304; radius: 14; color: Theme.well; border.width: 1.5; border.color: Theme.alpha(root.frame, 0.9) }
         Rectangle { x: 314; y: 304; width: 34; height: 7; radius: 3; color: Theme.alpha(root.frame, 0.6) }
         Rectangle { x: 512; y: 304; width: 34; height: 7; radius: 3; color: Theme.alpha(root.frame, 0.6) }
 

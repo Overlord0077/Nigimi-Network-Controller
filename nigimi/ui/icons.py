@@ -74,7 +74,7 @@ def exe_image(path: str, side: int) -> QImage | None:
 class AppIcons(QQuickImageProvider):
     """image://exe/<путь к программе или картинке>|<имя>. Если значка нет, рисует первую букву имени."""
 
-    PALETTE = ("#1fe0ff", "#8b5cff", "#ff2f8e", "#35ffa4", "#ffc24b", "#ff7a59")
+    PALETTE = ("#45d9f5", "#9479ff", "#ff5089", "#46e6a2", "#ffc45c", "#ff8a6b")
 
     def __init__(self) -> None:
         super().__init__(QQuickImageProvider.ImageType.Image)

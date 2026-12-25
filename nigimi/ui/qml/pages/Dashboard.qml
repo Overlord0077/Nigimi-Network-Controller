@@ -60,6 +60,7 @@ Item {
         StatTile {
             width: tiles.cw; height: tiles.ch
             icon: "cpu"
+            toneA: Theme.cpu
             title: Tr.s.cpu
             value: Math.round(Stats.cpu)
             unit: "%"
@@ -70,6 +71,7 @@ Item {
         StatTile {
             width: tiles.cw; height: tiles.ch
             icon: "gpu"
+            toneA: Theme.gpu
             title: Tr.s.gpu
             value: Stats.gpu < 0 ? "–" : Math.round(Stats.gpu)
             unit: Stats.gpu < 0 ? "" : "%"
@@ -82,6 +84,7 @@ Item {
         StatTile {
             width: tiles.cw; height: tiles.ch
             icon: "memory-stick"
+            toneA: Theme.ram
             title: Tr.s.ram
             value: Math.round(Stats.ram)
             unit: "%"
@@ -99,7 +102,6 @@ Item {
             history: Stats.pingHistory
             ceiling: 80
             toneA: Stats.ping < 0 ? Theme.faint : (Stats.ping < 60 ? Theme.ok : (Stats.ping < 120 ? Theme.warn : Theme.mute))
-            toneB: Stats.ping < 60 ? Theme.accent : toneA
             detail: Tr.f("jitter", { v: Fmt.ms(Stats.jitter) }) + (Stats.loss > 0.4 ? "   " + Tr.f("loss", { v: Fmt.num(Stats.loss, 1) }) : "")
         }
     }
@@ -118,8 +120,8 @@ Item {
             spacing: 34
             Repeater {
                 model: [
-                    { icon: "arrow-down", title: Tr.s.down, value: Stats.down, tone: Theme.accent },
-                    { icon: "arrow-up", title: Tr.s.up, value: Stats.up, tone: Theme.accent2 }
+                    { icon: "arrow-down", title: Tr.s.down, value: Stats.down, tone: Theme.down },
+                    { icon: "arrow-up", title: Tr.s.up, value: Stats.up, tone: Theme.up }
                 ]
                 Row {
                     required property var modelData

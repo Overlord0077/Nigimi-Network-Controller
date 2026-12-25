@@ -11,6 +11,7 @@ Card {
     required property bool star
     required property string combo
     required property string wrong
+    required property bool fresh
     readonly property bool current: Sounds.current === row.key
     height: 54
     padding: 0
@@ -31,7 +32,12 @@ Card {
     Column {
         anchors { left: play.right; leftMargin: 14; right: acts.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
         spacing: 1
-        Label { width: parent.width; text: row.name; font.weight: Font.Medium }
+        Item {
+            width: parent.width
+            height: title.height
+            Label { id: title; anchors.left: parent.left; width: Math.min(implicitWidth, parent.width - (newly.visible ? newly.width + 8 : 0)); text: row.name; font.weight: Font.Medium }
+            Label { id: newly; visible: row.fresh; anchors { left: title.right; leftMargin: 8; baseline: title.baseline } text: Tr.s.snd_new; color: Theme.ok; font.pixelSize: 12; font.weight: Font.Medium }
+        }
         Label { width: parent.width; text: Fmt.clock(row.length) + "  ·  " + Fmt.size(row.bytes) + (row.where !== "" ? "  ·  " + row.where : ""); color: Theme.faint; font.pixelSize: 12 }
     }
     Row {

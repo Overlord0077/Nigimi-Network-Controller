@@ -48,7 +48,7 @@ class App(QObject):
         self._key_errors: dict[str, str] = {}
         self._page = "dashboard"
         self._tabs = {"settings": "main", "game": "mode", "network": "programs", "tools": "tools", "files": "clean", "check": "check",
-                      "sounds": "list", "pc": "parts"}
+                      "sounds": "list", "pc": "parts", "tweaks": "all"}
         self._update = update.Release()
         self._step, self._part = "", 0  # что сейчас с обновлением: "", "load", "install"
         self._state = ("idle", "", "")
@@ -248,6 +248,7 @@ class App(QObject):
     checkTab = _tab("check", pageChanged)
     soundsTab = _tab("sounds", pageChanged)
     pcTab = _tab("pc", pageChanged)
+    tweaksTab = _tab("tweaks", pageChanged)
     version = Property(str, lambda self: __version__, constant=True)
     shortVersion = Property(str, lambda self: ".".join(__version__.split(".")[:2]), constant=True)
     repo = Property(str, lambda self: f"https://github.com/{REPO}", constant=True)

@@ -62,7 +62,7 @@ Card {
                 readonly property bool them: modelData.key === "them"
                 readonly property bool muted: them && !root.shared
                 readonly property real level: them ? Sounds.them : Sounds.me
-                readonly property color tone: muted ? Theme.faint : (level > 1 ? Theme.warn : Theme.accent)
+                readonly property color tone: muted ? Theme.faint : (level > 1 ? Theme.warn : (them ? Theme.accent : Theme.accent2))
                 width: 176
                 height: 48
                 Icon { id: pic; anchors { left: parent.left; verticalCenter: words.verticalCenter } name: side.modelData.icon; size: 15; color: side.tone }

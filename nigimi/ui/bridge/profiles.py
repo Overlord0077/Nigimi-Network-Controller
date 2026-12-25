@@ -62,8 +62,8 @@ class Profiles(QObject):
         self._picked: dict[str, set[str]] = {}
         self._cards = DictListModel({"key": "", "name": "", "found": False, "running": False, "heavy": 0,
                                      "ours": False, "level": "", "who": ""}, "key", self)
-        self._rows = DictListModel({"key": "", "icon_": "", "gain": 0, "title": "", "text": "", "now": "", "goal": "",
-                                    "change": False, "lighter": False, "picked": False}, "key", self)
+        self._rows = DictListModel({"key": "", "icon_": "", "gain": 0, "needs": "", "title": "", "text": "", "now": "",
+                                    "goal": "", "change": False, "lighter": False, "picked": False}, "key", self)
 
     def iron(self) -> profiles.Iron:
         stats = self._stats
@@ -145,7 +145,7 @@ class Profiles(QObject):
         title = tr(f"pf_{row.key}")
         if state.change and state.name in PARTS and state.name != row.settings[0].name:
             title = tr("pf_part", name=title, part=tr(f"pf_part_{PARTS[state.name]}"))
-        return {"key": row.key, "icon_": row.icon, "gain": row.gain, "title": title, "text": text, "now": word(kind, state.now),
+        return {"key": row.key, "icon_": row.icon, "gain": row.gain, "needs": row.needs, "title": title, "text": text, "now": word(kind, state.now),
                 "goal": goal, "change": state.change, "lighter": state.heavy, "picked": picked and state.change}
 
     @Slot(str)

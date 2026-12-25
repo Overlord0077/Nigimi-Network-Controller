@@ -14,6 +14,8 @@ ShaderEffect {
     property color colorB: Theme.accent2
     property color base: Theme.bg
     property real corner: 0
+    property color colorC: Theme.spark
+    property color far: Theme.far
     readonly property string wanted: Theme.backdrops.indexOf(name) >= 0 ? name : "aurora"
     fragmentShader: Qt.resolvedUrl("../../shaders/back_" + drawn + ".frag.qsb")
     Behavior on power { NumberAnimation { duration: 1200; easing.type: Easing.InOutQuad } }

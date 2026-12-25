@@ -13,6 +13,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorB;
     vec4 base;
     float corner;
+    vec4 colorC;
+    vec4 far;
 };
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -39,18 +41,25 @@ float ember(vec2 uv, float cell, float speed, float seed) {
 
 void main() {
     vec2 uv = qt_TexCoord0 * size;
-    vec3 c = base.rgb;
+    // у окна два тёмных цвета, а в дальнем углу отсвет третьего: так видна глубина
+    vec3 c = mix(base.rgb, far.rgb, smoothstep(0.10, 0.95, dot(qt_TexCoord0, vec2(0.40, 0.60))));
+    c += colorC.rgb * exp(-length((qt_TexCoord0 - 1.0) * size / size.y) * 2.4) * (0.060 + 0.030 * power);
     float dist = length((uv - origin) / size.y * vec2(0.75, 1.0));
     float up = 1.0 - qt_TexCoord0.y;                      // 0 у нижнего края
     vec2 w = vec2(uv.x / 170.0, uv.y / 120.0 + time * 0.42);
     float smoke = noise(w) * 0.6 + noise(w * 2.1 + 5.0) * 0.4;
     float heat = exp(-up * (3.6 - 0.9 * power)) * smoothstep(0.18, 0.95, smoke + 0.32 - up * 0.45);
-    c += mix(colorA.rgb, colorB.rgb, smoothstep(0.0, 0.42, up)) * heat * (0.34 + 0.20 * power);
+    // белый жар похож на туман, поэтому у светлых тем он берёт два других цвета и тлеет слабее
+    float pale = min(colorA.r, min(colorA.g, colorA.b)) / max(colorA.r, max(colorA.g, colorA.b));
+    pale = smoothstep(0.55, 0.95, pale);
+    vec3 fire = mix(colorA.rgb, mix(colorB.rgb, colorC.rgb, 0.35), pale);
+    c += mix(fire, colorB.rgb, smoothstep(0.0, 0.42, up)) * heat * (0.34 + 0.20 * power) * (1.0 - 0.35 * pale);
     c += colorA.rgb * exp(-dist * 3.0) * (0.07 + 0.09 * power);
 
     float rise = 0.35 + 0.65 * exp(-up * 1.7);            // чем выше, тем меньше искр
-    float s = ember(uv, 58.0, 46.0, 1.0) + ember(uv, 91.0, 68.0, 5.0) * 1.15 + ember(uv, 37.0, 27.0, 9.0) * 0.55;
-    c += mix(mix(colorB.rgb, colorA.rgb, 0.6), vec3(1.0), 0.25) * s * rise * (0.50 + 0.35 * power);
+    vec3 s = mix(mix(colorB.rgb, colorA.rgb, 0.7), vec3(1.0), 0.25) * (ember(uv, 58.0, 46.0, 1.0) + ember(uv, 91.0, 68.0, 5.0) * 1.15);
+    s += mix(colorC.rgb, vec3(1.0), 0.15) * ember(uv, 37.0, 27.0, 9.0) * 0.75;
+    c += s * rise * (0.50 + 0.35 * power);
 
     vec2 v = qt_TexCoord0 - 0.5;
     c *= 1.0 - dot(v, v) * 0.55;

@@ -7,13 +7,13 @@ Item {
     opacity: Settings.welcomeDone ? 0 : 1
     Behavior on opacity { NumberAnimation { duration: 260 } }
 
-    Rectangle { anchors.fill: parent; color: "#d804050a" }
+    Rectangle { anchors.fill: parent; color: Theme.veil }
     MouseArea { anchors.fill: parent; hoverEnabled: true; enabled: root.visible; onWheel: (w) => w.accepted = true }
     Item {
         anchors.centerIn: parent
         width: 760
         height: body.implicitHeight + 72
-        NeonRect { anchors.fill: parent; radius: 26; stroke: 1.5; spread: 24; glow: 0.55; inner: 0.10; sweep: 1; fillA: "#fa0d111c"; fillB: "#fa090b14" }
+        NeonRect { anchors.fill: parent; radius: 26; stroke: 1.5; spread: 24; glow: 0.55; inner: 0.10; sweep: 1; fillA: Theme.panel }
         Column {
             id: body
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 36 }
@@ -70,7 +70,7 @@ Item {
             Item {
                 width: parent.width; height: 46
                 Label { anchors { left: parent.left; right: go.left; rightMargin: 24; verticalCenter: parent.verticalCenter } text: Tr.s.hi_tray; color: Theme.dim; font.pixelSize: 13; wrapMode: Text.WordWrap; elide: Text.ElideNone; lineHeight: 1.2 }
-                NeonButton { id: go; anchors.right: parent.right; height: 46; kind: "solid"; icon: "swords"; fontSize: 16; text: Tr.s.hi_go; onClicked: Settings.set("welcome_done", true) }
+                NeonButton { id: go; anchors.right: parent.right; height: 46; kind: "solid"; icon: "rocket"; fontSize: 16; text: Tr.s.hi_go; onClicked: Settings.set("welcome_done", true) }
             }
         }
     }

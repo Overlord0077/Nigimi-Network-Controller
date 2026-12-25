@@ -25,7 +25,7 @@ Item {
             var left = root.mapToItem(null, wanted, 0).x
             return wanted - Math.max(0, left + width - win.width + 10) + Math.max(0, 10 - left)
         }
-        color: "#f2121623"
+        color: Theme.panel
         border.width: 1
         border.color: Theme.lineHi
         Label { id: label; anchors.centerIn: parent; text: root.text; font.pixelSize: 12; color: Theme.text }

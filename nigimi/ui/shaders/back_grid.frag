@@ -13,6 +13,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorB;
     vec4 base;
     float corner;
+    vec4 colorC;
+    vec4 far;
 };
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -24,7 +26,9 @@ float line(float x, float w) {                            // ровная лин
 
 void main() {
     vec2 uv = qt_TexCoord0 * size;
-    vec3 c = base.rgb;
+    // у окна два тёмных цвета, а в дальнем углу отсвет третьего: так видна глубина
+    vec3 c = mix(base.rgb, far.rgb, smoothstep(0.10, 0.95, dot(qt_TexCoord0, vec2(0.40, 0.60))));
+    c += colorC.rgb * exp(-length((qt_TexCoord0 - 1.0) * size / size.y) * 2.4) * (0.060 + 0.030 * power);
     float sky = 0.60;                                     // где горизонт
     vec2 q = vec2((uv.x - origin.x) / size.y, qt_TexCoord0.y - sky);
 
@@ -40,7 +44,7 @@ void main() {
         float cut = q.y + 0.13;                           // ниже середины солнце режут полосы
         float band = cut > 0.0 ? smoothstep(0.36, 0.44, abs(fract(cut * 26.0 - time * 0.12) - 0.5) + 0.16 - cut * 0.6) : 1.0;
         float sun = (1.0 - smoothstep(-0.004, 0.004, d)) * band;
-        c += mix(colorB.rgb, colorA.rgb, clamp(0.5 - cut * 2.2, 0.0, 1.0)) * sun * (0.17 + 0.10 * power);
+        c += mix(colorB.rgb, colorC.rgb, clamp(0.5 - cut * 2.2, 0.0, 1.0)) * sun * (0.22 + 0.10 * power);
         c += colorB.rgb * exp(-max(d, 0.0) * 5.5) * (0.12 + 0.07 * power);
         vec2 id = floor(uv / 46.0);
         float h = hash(id);

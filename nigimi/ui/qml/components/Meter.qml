@@ -5,7 +5,7 @@ Rectangle {
     id: root
     property real value: 0
     property color tone: Theme.accent
-    property color tone2: tone === Theme.accent ? Theme.accent2 : tone
+    property color tone2: tone === Theme.accent ? Theme.accentLow : tone
     property int pace: 500  // за сколько миллисекунд полоска доезжает до нового места
     implicitHeight: 6
     radius: height / 2

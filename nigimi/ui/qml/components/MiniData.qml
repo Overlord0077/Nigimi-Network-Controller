@@ -9,7 +9,9 @@ QtObject {
     readonly property real onScreen: counting ? Stats.fpsScreen : (Stats.screenHertz > 0 ? Stats.screenHertz : -1)
     readonly property real frames: ofScreen ? onScreen : Stats.fps
     readonly property real beside: ofScreen ? Stats.fps : onScreen  // второе число, если показывать оба
-    readonly property color plain: Theme.mix(Theme.accent, Qt.color("#ffffff"), 0.35)
+    // значок того же цвета, что плитка на главной: процессор, видеокарту и память видно не читая
+    readonly property var hues: ({ "cpu": Theme.cpu, "gpu": Theme.gpu, "vram": Theme.gpu, "ram": Theme.ram, "net": Theme.down, "up": Theme.up })
+    function hue(key) { return Theme.light(hues[key] || Theme.accent, 0.25) }
 
     function grade(v, warn, bad) { return v >= bad ? Theme.mute : (v >= warn ? Theme.warn : Theme.text) }
     function icon(key) {

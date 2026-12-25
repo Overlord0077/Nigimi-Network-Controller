@@ -5,6 +5,8 @@ import "../components"
 Item {
     id: page
     readonly property int gap: Theme.gap
+    // мусор самой Windows, программ и видеокарты: у каждого свой цвет
+    readonly property var kinds: ({ "browsers": Theme.accent2, "chats": Theme.accent2, "launchers": Theme.accent2, "drivers": Theme.spark, "shaders": Theme.spark, "recycle": Theme.spark2 })
     Component.onCompleted: { Files.refresh(); if (!Cleanup.scanned) Cleanup.scan() }
 
     // --- очистка ------------------------------------------------------------------------------
@@ -96,7 +98,7 @@ Item {
                 activeFocusOnTab: true
                 Keys.onSpacePressed: Cleanup.toggle(key)
                 Tick { id: tick; anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter } checked: item.checked && !item.busy; focused: item.activeFocus }
-                IconBox { id: pic; anchors { left: tick.right; leftMargin: 14; verticalCenter: parent.verticalCenter } icon: item.icon; size: 32; lit: item.files > 0 }
+                IconBox { id: pic; anchors { left: tick.right; leftMargin: 14; verticalCenter: parent.verticalCenter } icon: item.icon; tone: page.kinds[item.key] || Theme.accent; size: 32; lit: item.files > 0 }
                 Column {
                     anchors { left: pic.right; leftMargin: 14; right: amount.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                     spacing: 1

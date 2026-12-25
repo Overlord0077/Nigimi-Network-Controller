@@ -13,6 +13,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorB;
     vec4 base;
     float corner;
+    vec4 colorC;
+    vec4 far;
 };
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -46,7 +48,9 @@ void main() {
     vec2 q = (uv - origin) / size.y;
     float t = time * 0.035;
 
-    vec3 c = base.rgb;
+    // у окна два тёмных цвета, а в дальнем углу отсвет третьего: так видна глубина
+    vec3 c = mix(base.rgb, far.rgb, smoothstep(0.10, 0.95, dot(qt_TexCoord0, vec2(0.40, 0.60))));
+    c += colorC.rgb * exp(-length((qt_TexCoord0 - 1.0) * size / size.y) * 2.4) * (0.060 + 0.030 * power);
     float n1 = fbm(vec2(q.x * 1.6 + t, q.y * 2.2 - t * 0.6));
     float n2 = fbm(vec2(q.x * 1.1 - t * 0.7 + 4.0, q.y * 1.7 + t * 0.5 + n1 * 0.9));
     float veil = smoothstep(0.42, 0.95, n2 + 0.18 * n1);
@@ -55,8 +59,9 @@ void main() {
     c += colorA.rgb * smoothstep(0.50, 1.0, n1) * (0.085 + 0.070 * power) * smoothstep(1.4, 0.0, dist);
     c += colorA.rgb * exp(-dist * 3.0) * (0.090 + 0.110 * power);
 
-    float s = sparks(uv, 74.0, 7.0, time) + sparks(uv + 311.0, 121.0, 12.0, time) * 0.9;
-    c += mix(colorA.rgb, vec3(1.0), 0.35) * s * (0.16 + 0.34 * power);
+    vec3 s = mix(colorA.rgb, vec3(1.0), 0.35) * sparks(uv, 74.0, 7.0, time);
+    s += mix(colorC.rgb, vec3(1.0), 0.20) * sparks(uv + 311.0, 121.0, 12.0, time) * 0.9;
+    c += s * (0.18 + 0.34 * power);
 
     vec2 v = qt_TexCoord0 - 0.5;
     c *= 1.0 - dot(v, v) * 0.55;

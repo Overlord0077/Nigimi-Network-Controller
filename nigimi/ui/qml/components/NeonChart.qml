@@ -6,8 +6,8 @@ Item {
     id: root
     property var valuesA: []
     property var valuesB: []
-    property color colorA: Theme.accent
-    property color colorB: Theme.accent2
+    property color colorA: Theme.down
+    property color colorB: Theme.up
     property bool dual: false
     property bool grid: true
     property real minTop: 1

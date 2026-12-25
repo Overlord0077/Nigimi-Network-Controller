@@ -10,7 +10,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from ...core import log
 from ...core.config import Config
 from ...core.i18n import explain, tr
-from ...net import dns
+from ...net import dns, doh
 from ...sound import cable, com, wiring
 from ...system import cleanup, power, profiles, startup, tools, tweaks, winapi
 from ..models import DictListModel
@@ -30,7 +30,7 @@ class Tweaks(QObject):
         self._box = tweaks.TweakBox(journal)
         self._loaded = False
         self._items = DictListModel({"key": "", "group": "", "icon": "", "mode": "off", "busy": False,
-                                     "recommended": False, "reboot": False, "relogin": False, "ours": False},
+                                     "recommended": False, "reboot": False, "relogin": False, "ours": False, "note": ""},
                                     "key", self)
 
     @Slot()
@@ -43,9 +43,13 @@ class Tweaks(QObject):
                 except OSError:
                     LOG.exception("Состояние %s не прочиталось", tweak.key)
                     continue
+                ours = self._journal.active("tweak", tweak.key) is not None
+                if tweak.group == tweaks.REPAIR and state == tweaks.ON and not ours:
+                    continue  # не сломано, чинить нечего
+                details = tweak.details()
                 rows.append({"key": tweak.key, "group": tweak.group, "icon": tweak.icon, "mode": state,
                              "recommended": tweak.recommended, "reboot": tweak.reboot, "relogin": tweak.relogin,
-                             "ours": self._journal.active("tweak", tweak.key) is not None})
+                             "ours": ours, "note": tr("tw_off_now", names=details) if details else ""})
             return rows
 
         self._jobs.run(look, self._took)
@@ -112,6 +116,7 @@ class Tweaks(QObject):
     onCount = Property(int, lambda self: sum(row["mode"] == "on" for row in self._items.rows()), notify=changed)
     todoCount = Property(int, lambda self: sum(row["recommended"] and row["mode"] != "on"
                                                for row in self._items.rows()), notify=changed)
+    hasRepairs = Property(bool, lambda self: any(row["group"] == tweaks.REPAIR for row in self._items.rows()), notify=changed)
 
 
 class Cleanup(QObject):
@@ -310,8 +315,12 @@ class Dns(QObject):
         self._busy = ""
         self._card = ""
         self._now: list[str] = []
+        self._given: list[str] = []
         self._manual = False
-        self._servers = DictListModel({"key": "", "name": "", "address": "", "ms": -1.0, "loss": 0.0,
+        self._locked = False  # нынешний сервер Windows спрашивает зашифрованно
+        self._stolen = False  # обычные вопросы перехватывает провайдер
+        self._note: tuple[str, str, dict] = ("", "", {})  # чем кончилось последнее дело: вид, строка, что в неё подставить
+        self._servers = DictListModel({"key": "", "name": "", "address": "", "ms": -1.0, "loss": 0.0, "secure": False,
                                        "measured": False, "current": False, "best": False}, "key", self)
         self._fill()
 
@@ -324,12 +333,13 @@ class Dns(QObject):
             rows.append({"key": "custom", "name": tr("dns_custom"), "address": custom})
         for row in rows:
             old = known.get(row["key"], {})
-            row.update({k: old[k] for k in ("ms", "loss", "measured", "best") if k in old})
+            row.update({k: old[k] for k in ("ms", "loss", "secure", "measured", "best") if k in old})
             row["current"] = row["key"] == self._current_key()
         self._servers.reset(rows)
 
     def relabel(self) -> None:
         self._fill()
+        self.changed.emit()
 
     def _current_key(self) -> str:
         if not self._manual:
@@ -339,46 +349,89 @@ class Dns(QObject):
                 return server.key
         return "custom" if self._config["dns_custom"] else ""
 
+    def _say(self, kind: str = "", key: str = "", **args) -> None:
+        """Итог остаётся на странице, пока не начнётся новое дело: всплывающую надпись легко пропустить."""
+        self._note = kind, key, args
+        self.changed.emit()
+
     @Slot()
     def refresh(self) -> None:
-        def look() -> tuple[str, list[str], bool]:
+        def look() -> tuple[str, list[str], list[str], dict]:
             card = dns.adapter()
-            return card, dns.current(card), bool(dns.manual(card)["v4"])
+            return card, dns.current(card), dns.given(card), dns.manual(card)
 
         self._jobs.run(look, self._took, lambda e: self.toast.emit("warn", explain(e)))
 
-    def _took(self, result: tuple[str, list[str], bool]) -> None:
-        self._card, self._now, self._manual = result
+    def _took(self, result: tuple[str, list[str], list[str], dict]) -> None:
+        self._card, self._now, self._given, manual = result
+        self._manual, self._locked = bool(manual["v4"]), bool(manual.get("doh"))
         self._fill()
         self.changed.emit()
+
+    # --- замер ------------------------------------------------------------------------------------
 
     @Slot()
     def measure(self) -> None:
         if self._busy:
             return
         self._busy = "measure"
-        self.changed.emit()
-        targets = {row["key"]: row["address"].split(",")[0].strip() for row in self._servers.rows()
-                   if row["key"] != "auto"}
-        if not self._manual and self._now:
-            targets["auto"] = self._now[0]
+        self._say("info", "dns_say_asking")
+        targets = {server.key: list(server.v4) for server in dns.SERVERS}
+        if self._config["dns_custom"]:
+            targets["custom"] = [a for a in dns.valid(self._config["dns_custom"]) if ":" not in a]
+        if self._given:
+            targets["auto"] = self._given[:1]
+        heard: dict[str, dict[str, dns.Reply]] = {key: {} for key in targets}
+        for key in targets:
+            self._servers.update(key, measured=False, best=False)
 
-        def finish(result: dict[str, tuple[float, float]]) -> None:
-            self._busy = ""
-            good = {key: ms for key, (ms, loss) in result.items() if ms >= 0 and loss < 20}
-            best = min(good, key=good.get) if good else ""
-            for key, (ms, loss) in result.items():
-                self._servers.update(key, ms=ms, loss=loss, measured=True, best=key == best)
-            self.changed.emit()
-            if not good:
-                self.toast.emit("bad", tr("dns_no_answer"))
+        def took(key: str, way: str, reply: dns.Reply) -> None:
+            heard[key][way] = reply
+            if self._chosen(key, heard[key]) or len(heard[key]) == len(dns.ways(targets[key])):
+                self._show(key, heard[key])
+
+        def finish(stolen: bool) -> None:
+            self._busy, self._stolen = "", stolen
+            for key, replies in heard.items():
+                self._show(key, replies)
+            self._sum_up(heard)
 
         def fail(error: Exception) -> None:
             self._busy = ""
-            self.changed.emit()
-            self.toast.emit("bad", explain(error))
+            self._say("bad", "dns_fail", error=explain(error))
 
-        self._jobs.run(lambda: dns.measure_all(targets), finish, fail)
+        self._jobs.run(lambda: dns.measure_all(targets, lambda *one: self._jobs.ui(lambda: took(*one))), finish, fail)
+
+    def _chosen(self, key: str, replies: dict[str, dns.Reply]) -> str:
+        """Каким способом спрашивать сервер, если судить по его ответам. Пусто: никаким."""
+        shy = key != "auto" and (self._stolen or self._config["dns_secure"]) and doh.CAN
+        order = (dns.SECURE, dns.PLAIN) if shy else (dns.PLAIN, dns.SECURE)
+        return next((way for way in order if way in replies and replies[way].good), "")
+
+    def _show(self, key: str, replies: dict[str, dns.Reply]) -> None:
+        way = self._chosen(key, replies)
+        reply = replies[way or dns.PLAIN]
+        self._servers.update(key, ms=reply.ms, loss=reply.loss, secure=way == dns.SECURE, measured=True)
+
+    def _sum_up(self, heard: dict[str, dict[str, dns.Reply]]) -> None:
+        """Одной строкой: что вышло из замера и что с этим делать."""
+        good = {key: replies[way].ms for key, replies in heard.items() if (way := self._chosen(key, replies))}
+        best = min(good, key=good.get) if good else ""
+        for key in heard:
+            self._servers.update(key, best=key == best)
+        others = {key: replies for key, replies in heard.items() if key != "auto"}
+        if not others.keys() & good.keys():
+            self._say("warn", "dns_say_silent" if doh.CAN else "dns_say_silent_old")
+        elif self._stolen:
+            self._say("info", "dns_say_stolen" if doh.CAN else "dns_say_stolen_old")
+        elif not any(replies[dns.PLAIN].good for replies in others.values()):
+            self._say("info", "dns_say_blocked")
+        elif best == "auto":
+            self._say("ok", "dns_say_own", ms=round(good[best]))
+        else:
+            self._say("ok", "dns_say_best", n=len(good), all=len(heard), name=self._servers.find(best)["name"], ms=round(good[best]))
+
+    # --- смена ------------------------------------------------------------------------------------
 
     @Slot(str)
     def apply(self, key: str) -> None:
@@ -386,37 +439,44 @@ class Dns(QObject):
         if self._busy or row is None:
             return
         server = next((s for s in dns.SERVERS if s.key == key), None)
+        name, secure = row["name"], self._config["dns_secure"]
         self._busy = key
-        self.changed.emit()
+        self._say("info", "dns_say_returning" if key == "auto" else "dns_say_checking", name=name)
 
-        def work() -> None:
+        def work() -> str:
             card = dns.adapter()
             if key == "auto":
                 entry = self._journal.active("dns", card)
                 dns.restore(card, {"v4": [], "v6": []})
                 if entry and not entry["before"].get("v4"):
                     self._journal.close(entry["id"])
-                return
+                return ""
             address = dns.valid(row["address"])
             v4 = [a for a in address if ":" not in a]
             v6 = list(server.v6) if server else [a for a in address if ":" in a]
             fresh = self._journal.active("dns", card) is None
-            ident = self._journal.open("dns", card, dns.manual(card), name=row["name"])
+            ident = self._journal.open("dns", card, dns.manual(card), name=name)
             try:
-                dns.apply(card, v4, v6)
+                return dns.apply(card, v4, v6, secure,
+                                 lambda: self._jobs.ui(lambda: self._say("info", "dns_say_setting", name=name)))
             except Exception:
                 if fresh:
                     self._journal.drop(ident)
                 raise
 
-        def finish(_result) -> None:
+        def finish(way: str) -> None:
             self._busy = ""
-            self.toast.emit("ok", tr("dns_done", name=row["name"]))
+            self._say("ok", {"": "dns_say_auto", dns.PLAIN: "dns_say_done", dns.SECURE: "dns_say_locked"}[way], name=name)
             self.refresh()
 
         def fail(error: Exception) -> None:
             self._busy = ""
-            self.toast.emit("bad", tr("dns_fail", error=explain(error)))
+            if isinstance(error, dns.Silent):
+                self._say("bad", "dns_say_dead", name=name)
+            elif isinstance(error, dns.Broken):
+                self._say("bad", "dns_say_back", name=name)
+            else:
+                self._say("bad", "dns_fail", error=explain(error))
             self.refresh()
 
         self._jobs.run(work, finish, fail)
@@ -430,13 +490,27 @@ class Dns(QObject):
         if not any(":" not in a for a in address):
             return False
         self._config["dns_custom"] = ", ".join(address)
+        self._servers.update("custom", measured=False, best=False)
         self._fill()
         self.changed.emit()
         return True
 
+    @Slot(bool)
+    def setSecure(self, on: bool) -> None:
+        """Шифровать всегда или только там, где иначе не выходит. Уже стоящий сервер переставляем сразу."""
+        self._config["dns_secure"] = on
+        self.changed.emit()
+        if self._manual and self._locked != on and (key := self._current_key()):
+            self.apply(key)
+
     servers = Property(QObject, lambda self: self._servers, constant=True)
     busy = Property(str, lambda self: self._busy, notify=changed)
     now = Property(str, lambda self: ", ".join(self._now), notify=changed)
+    noteKind = Property(str, lambda self: self._note[0], notify=changed)
+    note = Property(str, lambda self: tr(self._note[1], **self._note[2]) if self._note[1] else "", notify=changed)
+    secure = Property(bool, lambda self: self._config["dns_secure"], notify=changed)
+    canSecure = Property(bool, lambda self: doh.CAN, constant=True)
+    locked = Property(bool, lambda self: self._locked, notify=changed)
 
 
 class Rollback(QObject):
@@ -479,7 +553,7 @@ class Rollback(QObject):
             return "mic", tr("nav_sounds"), tr("rb_sound")
         if kind == "cable":
             return "cable", "VB-CABLE", tr("rb_cable")
-        return "swords", tr("nav_game"), tr("rb_session")
+        return "zap", tr("nav_game"), tr("rb_session")
 
     def _fill(self) -> None:
         rows = []

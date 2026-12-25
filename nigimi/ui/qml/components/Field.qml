@@ -11,7 +11,7 @@ C.TextField {
     color: Theme.text
     placeholderTextColor: Theme.faint
     selectionColor: Theme.alpha(Theme.accent, 0.45)
-    selectedTextColor: "#ffffff"
+    selectedTextColor: Theme.text
     font.family: Theme.body
     font.pixelSize: 14
     verticalAlignment: TextInput.AlignVCenter

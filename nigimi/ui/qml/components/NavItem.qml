@@ -61,8 +61,8 @@ FocusScope {
         width: visible ? Math.max(20, number.implicitWidth + 12) : 0
         height: 20
         radius: 10
-        color: Theme.alpha(Theme.accent, 0.16)
-        Label { id: number; anchors.centerIn: parent; text: root.badge; font.pixelSize: 11; strong: true; color: Theme.accent }
+        color: Theme.alpha(Theme.spark, 0.18)
+        Label { id: number; anchors.centerIn: parent; text: root.badge; font.pixelSize: 11; strong: true; color: Theme.spark }
     }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.clicked() }
 }

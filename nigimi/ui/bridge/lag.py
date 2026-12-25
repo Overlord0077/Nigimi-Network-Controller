@@ -18,7 +18,7 @@ LOG = log.get("lag")
 ICONS = {"commit": "memory-stick", "memory": "memory-stick", "vram": "layers", "disk": "hard-drive", "heat": "flame",
          "cpu": "cpu", "core": "cpu", "gpu": "gpu", "router": "router", "loss": "wifi-off", "jump": "activity",
          "traffic": "arrow-down", "game": "server"}
-BAD, SOSO, FINE = "#ff2f8e", "#ffc24b", "#35ffa4"
+BAD, SOSO, FINE = "mute", "warn", "ok"
 TIGHT = 90  # память занята настолько, что об этом стоит сказать в начале игры
 SETTLED = 45_000  # через столько после запуска игра уже заняла почти всё, что ей нужно
 SELDOM = 60  # чаще искать виноватого не стоит: сам поиск тоже занимает процессор

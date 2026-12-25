@@ -56,7 +56,7 @@ Item {
                 anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
                 width: 126; height: 34
                 NeonButton { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; visible: row.active_ && row.kind !== "session"; compact: true; icon: "undo-2"; busy: row.busy; enabled: !row.busy && !Journal.busy; text: Tr.s.rb_undo; onClicked: Journal.revert(row.id_) }
-                Chip { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; visible: row.active_ && row.kind === "session"; tone: Theme.ok; icon: "swords"; text: Tr.s.rb_now }
+                Chip { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; visible: row.active_ && row.kind === "session"; tone: Theme.ok; icon: "zap"; text: Tr.s.rb_now }
                 Chip { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; visible: !row.active_; tone: Theme.dim; icon: "check"; text: Tr.s.rb_returned }
             }
         }

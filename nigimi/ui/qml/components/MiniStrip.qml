@@ -22,7 +22,7 @@ Item {
         lineAlpha: root.hot ? 1 : Math.min(0.75, root.back * 1.3)
         colorA: root.lamp
         colorB: Theme.accent2
-        fillA: Qt.rgba(0.02, 0.025, 0.045, root.back)
+        fillA: Theme.alpha(Theme.bg, root.back)
     }
     Rectangle {
         anchors { left: parent.left; verticalCenter: parent.verticalCenter; leftMargin: 5 * root.zoom }

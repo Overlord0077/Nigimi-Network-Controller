@@ -33,8 +33,8 @@ Item {
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             spacing: 10
             Chip { anchors.verticalCenter: parent.verticalCenter; visible: Net.driver; tone: Theme.limit; icon: "gauge"; text: Tr.s.net_driver }
-            Chip { anchors.verticalCenter: parent.verticalCenter; tone: Theme.accent; icon: "arrow-down"; text: Fmt.speed(Stats.down) }
-            Chip { anchors.verticalCenter: parent.verticalCenter; tone: Theme.accent2; icon: "arrow-up"; text: Fmt.speed(Stats.up) }
+            Chip { anchors.verticalCenter: parent.verticalCenter; tone: Theme.down; icon: "arrow-down"; text: Fmt.speed(Stats.down) }
+            Chip { anchors.verticalCenter: parent.verticalCenter; tone: Theme.up; icon: "arrow-up"; text: Fmt.speed(Stats.up) }
         }
     }
 
@@ -101,7 +101,7 @@ Item {
                     id: state
                     anchors { right: speeds.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
                     spacing: 6
-                    Chip { visible: row.inGame; tone: Theme.ok; icon: "swords"; text: Tr.s.net_by_game }
+                    Chip { visible: row.inGame; tone: Theme.ok; icon: "zap"; text: Tr.s.net_by_game }
                     Chip { visible: row.mute; tone: Theme.mute; icon: "wifi-off"; text: Tr.s.muted }
                     Chip { visible: !row.mute && row.limitDown > 0; tone: Theme.limit; text: "↓ " + Fmt.limit(row.limitDown) }
                     Chip { visible: !row.mute && row.limitUp > 0; tone: Theme.limit; text: "↑ " + Fmt.limit(row.limitUp) }
@@ -112,7 +112,7 @@ Item {
                     anchors { right: acts.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
                     spacing: 4
                     Repeater {
-                        model: [{ v: row.down, i: "arrow-down", c: Theme.accent }, { v: row.up, i: "arrow-up", c: Theme.accent2 }]
+                        model: [{ v: row.down, i: "arrow-down", c: Theme.down }, { v: row.up, i: "arrow-up", c: Theme.up }]
                         Item {
                             required property var modelData
                             width: 96

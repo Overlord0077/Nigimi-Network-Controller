@@ -35,7 +35,7 @@ C.Slider {
         stroke: root.activeFocus ? 3 : 2
         colorA: root.tone
         colorB: root.tone
-        fillA: root.pressed ? root.tone : "#f4f7ff"
+        fillA: root.pressed ? root.tone : Theme.text
         glow: root.pressed || root.hovered ? 0.9 : 0.45
         opacity: root.enabled ? 1 : 0.4
     }

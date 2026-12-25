@@ -32,9 +32,10 @@ Item {
                 model: [["scan-search", "pc_start_look"], ["gauge", "pc_start_measure"], ["trending-up", "pc_start_tell"]]
                 Item {
                     required property var modelData
+                    required property int index
                     width: side.width
                     height: 34
-                    IconBox { id: box; anchors { left: parent.left; verticalCenter: parent.verticalCenter } icon: modelData[0]; size: 32 }
+                    IconBox { id: box; anchors { left: parent.left; verticalCenter: parent.verticalCenter } icon: modelData[0]; tone: Theme.turn(index); size: 32 }
                     Label { anchors { left: box.right; leftMargin: 12; right: parent.right; verticalCenter: parent.verticalCenter } text: Tr.s[modelData[1]]; font.pixelSize: 13; wrapMode: Text.WordWrap; maximumLineCount: 2 }
                 }
             }

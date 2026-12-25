@@ -65,7 +65,7 @@ class Program:
 
         from .core.config import Config
         from .core.journal import Journal
-        from .ui import mark
+        from .ui import mark, palette
         from .ui.bridge import (app, base, check, files, game, lag, link, mic, net, overlay, profiles, rating, settings, sounds,
                                 startup, stats, system)
         from .ui.tray import Tray
@@ -116,7 +116,7 @@ class Program:
                       "Tools": self.tools, "Dns": self.dns, "Journal": self.rollback, "Lag": self.lag,
                       "Link": self.link, "Overlay": self.overlay, "Profiles": self.profiles, "Check": self.check,
                       "Files": self.files, "Startup": self.startup, "Mic": self.mic, "Sounds": self.sounds,
-                      "Rating": self.rating}
+                      "Rating": self.rating, "Palettes": palette.every()}
         self.engine = None
         self.window = None
         self.mini = None
@@ -124,8 +124,9 @@ class Program:
         self.menu = None
         self.hotkeys = None
         self.bells = None
+        self.drops = None
         self._closing = False
-        self.tray = Tray(self.app, self.game, self.net, self.show, self._tune_mini)
+        self.tray = Tray(self.app, self.game, self.net, self.show, self._tune_mini, self.config["theme"])
         self._connect()
 
     def _connect(self) -> None:
@@ -175,7 +176,7 @@ class Program:
             self.show()
             self.app.toast.emit("ok", self.app.news)
         else:
-            self._hud("download", self.app.news, "#35ffa4")
+            self._hud("download", self.app.news, "ok")
 
     def start(self) -> None:
         from PySide6.QtCore import QTimer
@@ -243,6 +244,7 @@ class Program:
             self.window.visibilityChanged.connect(self._watch_window)
             self._center(self.window)
             round_corners(int(self.window.winId()))
+            self._take_files()
         elif toggle and self.window.isVisible() and self.window.isActive():
             self.hide()
             return
@@ -277,6 +279,22 @@ class Program:
         window.resize(min(window.width(), area.width()), min(window.height(), area.height()))
         window.setPosition(area.x() + (area.width() - window.width()) // 2,
                            area.y() + (area.height() - window.height()) // 2)
+
+    def _take_files(self) -> None:
+        if not winapi.WINDOWS:
+            return
+        from .ui.drops import Drops
+
+        self.drops = Drops(self._dropped)
+        self.qt.installNativeEventFilter(self.drops)
+        self.drops.accept(int(self.window.winId()))
+
+    def _dropped(self, paths: list[str]) -> None:
+        """В окно бросили файлы. Звуки и папки идут в саундпад, какая бы страница ни была открыта."""
+        if self.app.page != "sounds" and not self.sounds.fits(paths):
+            return
+        self.app.open("sounds", "list")
+        self.sounds.bring(paths)
 
     def _toggle_mini(self) -> None:
         on = not self.config["mini_visible"]
@@ -349,6 +367,8 @@ class Program:
             for part in (self.lag, self.link, self.profiles, self.check, self.files, self.mic, self.rating):
                 part.relabel()
             self._set_keys()
+        elif key == "theme":
+            self.tray.paint(self.config["theme"])
         elif key == "stealth":
             self.tray.show(not self.config["stealth"])
         elif key in HOTKEYS.values() or key in SOUND_KEYS.values():
@@ -382,10 +402,10 @@ class Program:
         elif name == "game":
             on = not self.game.active
             self.game.toggle()
-            self._hud("swords", tr("game_on") if on else tr("game_off_hud"), "#35ffa4" if on else "#9aa5c4")
+            self._hud("power", tr("game_on") if on else tr("game_off_hud"), "ok" if on else "dim")
         elif name == "free":
             self.net.clearAll()
-            self._hud("shield-off", tr("net_all_cleared"), "#1fe0ff")
+            self._hud("shield-off", tr("net_all_cleared"), "accent")
         elif name == "strip":
             self._move_mini()
         elif name == "lag":
@@ -398,7 +418,7 @@ class Program:
         if not self.config["mini_visible"]:
             self.settings.change("mini_visible", True)
         elif self.overlay.move_on() == "off":
-            self._hud("eye-off", tr("strip_hidden", key=self.config["hotkey_strip"]), "#9aa5c4")
+            self._hud("eye-off", tr("strip_hidden", key=self.config["hotkey_strip"]), "dim")
 
     # --- выход ----------------------------------------------------------------------------
 
@@ -416,6 +436,8 @@ class Program:
         if self._closing:
             return
         self._closing = True
+        if self.drops is not None:
+            self.qt.removeNativeEventFilter(self.drops)
         self.tray.show(False)
         for job in (self.hotkeys and self.hotkeys.close, self.overlay.close, self.lag.close, self.link.close,
                     self.check.stop, self.rating.stop, self.files.close, self.sounds.close, self.mic.close, self.game.close,

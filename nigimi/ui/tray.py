@@ -9,38 +9,39 @@ from PySide6.QtWidgets import QMenu, QSystemTrayIcon
 from ..core.i18n import tr
 from . import mark
 from .icons import render
+from .palette import palette
 
-TONES = {"idle": "#1fe0ff", "game": "#35ffa4", "mute": "#ff2f8e", "limit": "#a56bff"}
+TONES = {"idle": "a", "game": "ok", "mute": "mute", "limit": "limit"}  # состояние и цвет из темы
 STYLE = """
-QMenu { background: #0d101a; border: 1px solid #2c3857; border-radius: 12px; padding: 7px; }
-QMenu::item { color: #edf2ff; padding: 8px 26px 8px 12px; border-radius: 8px; font-family: Onest; font-size: 13px; }
-QMenu::item:selected { background: rgba(31, 224, 255, 0.17); }
-QMenu::item:disabled { color: #66708f; }
+QMenu { background: %(surfaceSolid)s; border: 1px solid %(lineHi)s; border-radius: 12px; padding: 7px; }
+QMenu::item { color: %(text)s; padding: 8px 26px 8px 12px; border-radius: 8px; font-family: Onest; font-size: 13px; }
+QMenu::item:selected { background: %(line)s; }
+QMenu::item:disabled { color: %(faint)s; }
 QMenu::icon { padding-left: 10px; }
-QMenu::separator { height: 1px; background: #26304a; margin: 6px 10px; }
+QMenu::separator { height: 1px; background: %(line)s; margin: 6px 10px; }
 """
 
 
-def state_icon(state: str) -> QIcon:
+def state_icon(tone: str, active: bool) -> QIcon:
     icon = QIcon()
     for side in (16, 20, 24, 32, 40, 48):
-        icon.addPixmap(QPixmap.fromImage(mark.tiny(side, TONES[state], state != "idle")))
+        icon.addPixmap(QPixmap.fromImage(mark.tiny(side, tone, active)))
     return icon
 
 
 class Tray(QObject):
-    def __init__(self, app, game, net, on_open, on_tune, parent: QObject | None = None) -> None:
+    def __init__(self, app, game, net, on_open, on_tune, theme: str, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._app, self._game, self._net = app, game, net
-        self._icons = {state: state_icon(state) for state in TONES}
-        self._tray = QSystemTrayIcon(self._icons["idle"], self)
+        self._icons: dict[str, QIcon] = {}
+        self._tray = QSystemTrayIcon(self)
         self._menu = QMenu()
-        self._menu.setStyleSheet(STYLE)
         self._menu.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self._menu.setWindowFlag(Qt.WindowType.NoDropShadowWindowHint, True)
         self._menu.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self._actions: dict[str, QAction] = {}
-        for key, icon, job in (("tray_open", "app-window", on_open), ("tray_game", "swords", game.toggle),
+        self._pictures: dict[str, str] = {}
+        for key, icon, job in (("tray_open", "app-window", on_open), ("tray_game", "zap", game.toggle),
                                ("tray_mini", "picture-in-picture-2", app.toggleMini),
                                ("tray_look", "sliders-horizontal", on_tune),
                                ("tray_free", "shield-off", net.clearAll), ("", "", None),
@@ -48,15 +49,24 @@ class Tray(QObject):
             if not key:
                 self._menu.addSeparator()
                 continue
-            action = self._menu.addAction(QIcon(QPixmap.fromImage(render(icon, "9aa5c4", 32, 2))), "")
+            action = self._menu.addAction("")
             action.triggered.connect(lambda _checked=False, job=job: job())
-            self._actions[key] = action
+            self._actions[key], self._pictures[key] = action, icon
         self._tray.setContextMenu(self._menu)
         self._tray.activated.connect(
             lambda reason: on_open(True) if reason in (QSystemTrayIcon.ActivationReason.Trigger,
                                                        QSystemTrayIcon.ActivationReason.DoubleClick) else None)
         app.changed.connect(self.refresh)
         net.changed.connect(self.refresh)
+        self.paint(theme)
+
+    def paint(self, theme: str) -> None:
+        """Значок и меню в цветах темы, той же, что у окна."""
+        colors = palette(theme)
+        self._icons = {state: state_icon(colors[tone], state != "idle") for state, tone in TONES.items()}
+        self._menu.setStyleSheet(STYLE % colors)
+        for key, icon in self._pictures.items():
+            self._actions[key].setIcon(QIcon(QPixmap.fromImage(render(icon, colors["dim"][1:], 32, 2))))
         self.refresh()
 
     def refresh(self) -> None:

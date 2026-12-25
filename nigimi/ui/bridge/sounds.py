@@ -32,8 +32,9 @@ AGAIN = 3.0  # позже этого «назад» возвращает к на
 FAILS = 3  # столько записей подряд не открылось: дальше не листаем
 TALK_LEAD = 0.15  # рацию зажимаем чуть раньше звука, иначе пропадёт его начало
 RESCAN = 1800  # чаще раза в полчаса сама не ищет
+WATCH = 3000  # пока страница открыта, раз в столько смотрит, не скачалось ли что-нибудь
+NEW = 600  # столько секунд звук считается новым
 MENU, MENU_TIME = 9, 7000  # строк на листе столько, сколько цифр. Меню закрывается само
-BLUE, YELLOW = "#1fe0ff", "#ffc24b"
 
 
 def alphabet(name: str) -> list[tuple[int, int, str]]:
@@ -55,6 +56,7 @@ class Sounds(QObject):
     moved = Signal()  # что играет и где мы в нём
     menuChanged = Signal()
     keysChanged = Signal()
+    arrived = Signal(int)  # человек добавил звук: вот его строка в списке
     toast = Signal(str, str)
     say = Signal(str, str, str)
 
@@ -66,7 +68,7 @@ class Sounds(QObject):
         self._talk = keys.Talk()
         self._player: Player | None = None
         self._rows = DictListModel({"key": "", "name": "", "where": "", "length": 0.0, "star": False, "combo": "",
-                                    "wrong": "", "bytes": 0.0}, "key", self)
+                                    "wrong": "", "bytes": 0.0, "fresh": False}, "key", self)
         self._view = config["sound_view"] if config["sound_view"] in VIEWS else "mine"
         self._sort = config["sound_sort"] if config["sound_sort"] in SORTS else "new"
         self._repeat = config["sound_repeat"] if config["sound_repeat"] in REPEATS else "off"
@@ -79,7 +81,9 @@ class Sounds(QObject):
         self._past: list[str] = []
         self._fails, self._last = 0, ""
         self._wrong: dict[str, str] = {}
-        self._scanning, self._place, self._scanned, self._sorted_out = False, "", 0.0, False
+        self._scanning, self._bringing, self._place = False, False, ""
+        self._scanned, self._looked = 0.0, 0.0  # когда обошла весь компьютер и когда свои папки
+        self._watching, self._marks = False, {}  # отметки папок: по ним видно, что в какой-то что-то появилось
         self._stop_scan = threading.Event()
         self._now: dict = {}
         self._menu = -1  # какой лист меню открыт, -1: закрыто
@@ -88,9 +92,9 @@ class Sounds(QObject):
         self._refill = self._timer(300, self._fill)
         self._closer = self._timer(MENU_TIME, self.closeMenu)
         self._let_go = self._timer(200, self._talk.release)
+        self._watch = self._timer(WATCH, self._peep)
         mic.changed.connect(self._route)
         mic.switched.connect(self._switched)
-        game.changed.connect(self._on_game)
         self._fill()
 
     def _timer(self, wait: int, job) -> QTimer:
@@ -112,7 +116,7 @@ class Sounds(QObject):
 
     def _order(self, one: Sound) -> tuple:
         stars = self._shelf.stars
-        return (0, stars.index(one.key), 0) if one.key in stars else (1, 0, -one.changed)
+        return (0, stars.index(one.key), 0) if one.key in stars else (1, 0, -one.since)
 
     def _sorted(self, sounds: list[Sound]) -> list[Sound]:
         """В порядке, который выбрал человек."""
@@ -124,7 +128,7 @@ class Sounds(QObject):
             return sorted(rows, key=lambda one: names[one.key][:1].isascii() != (way == "latin"))
         if way in ("length", "size"):
             return sorted(sounds, key=lambda one: one.length if way == "length" else -one.size, reverse=back)
-        rows = sorted(sounds, key=lambda one: -one.changed, reverse=back)
+        rows = sorted(sounds, key=lambda one: (-one.since, -one.changed), reverse=back)
         stars = [one for one in rows if one.key in self._shelf.stars]
         return sorted(stars, key=self._order) + [one for one in rows if one.key not in self._shelf.stars]
 
@@ -142,7 +146,7 @@ class Sounds(QObject):
         return self._view not in ("short", "music") or one.short == (self._view == "short")
 
     def _fill(self) -> None:
-        words = self._search.lower().split()
+        words, recent = self._search.lower().split(), time.time() - NEW
         found = self._sorted([one for one in self._shelf.all() if self._fits(one, words)])
         self._total, self._found = len(found), [one.key for one in found]
         if self._now.get("key") in self._found:
@@ -150,7 +154,7 @@ class Sounds(QObject):
         self._rows.reset([{"key": one.key, "name": library.title(one.path), "where": Path(one.path).parent.name,
                            "length": one.length, "star": one.key in self._shelf.stars,
                            "combo": self._shelf.keys.get(one.key, ""), "wrong": self._wrong.get(one.key, ""),
-                           "bytes": float(one.size)}
+                           "bytes": float(one.size), "fresh": one.added > recent}
                           for one in found[:SHOWN]])
         self.listed.emit()
 
@@ -205,28 +209,53 @@ class Sounds(QObject):
 
     @Slot(bool)
     def look(self, on: bool) -> None:
-        """Страницу открыли: пора поискать новые звуки."""
+        """Страницу открыли: пора поискать новые звуки, а пока она открыта, замечать только что скачанные."""
         self._mic.look(on)
-        if on and (not self._scanned or time.monotonic() - self._scanned > RESCAN):
+        self._watching = on
+        if not on:
+            self._watch.stop()
+            return
+        self._watch.start()
+        last = self._looked if self._game.current else self._scanned
+        if not last or time.monotonic() - last > RESCAN:
             self.scan(False)
 
     @Slot(bool)
     def scan(self, loud: bool) -> None:
-        """Сама ищет звуки: сначала в папках человека, потом на остальных дисках."""
+        """Сама ищет звуки: сначала в папках человека, потом на остальных дисках. Во время игры только в папках человека."""
         if self._scanning or not winapi.WINDOWS:
             return
-        if self._game.current:  # во время игры диск нужен ей
-            if loud:
-                self.toast.emit("info", tr("files_in_game"))
-            elif not self._sorted_out:  # разложить уже найденное недолго
-                self._sorted_out = True
-                self._jobs.run(self._scout.sort_out, lambda _done: self._fill())
-            return
-        self._sorted_out = True
-        self._stop_scan.clear()
         self._scanning, self._place = True, ""
         self.listed.emit()
         games = [game.folder for game in self._game.library if game.folder]
+
+        def work() -> tuple[dict[str, int], bool]:
+            marks = self._marks_now()
+            return marks, self._scout.run(games, lambda: not self._game.current, self._stop_scan.is_set, self._stepper())
+
+        def finish(result: tuple[dict[str, int], bool]) -> None:
+            self._marks, whole = result
+            self._scanning, self._looked = False, time.monotonic()
+            self._scanned = self._looked if whole else 0.0
+            self._fill()
+            if loud:
+                fresh = self._scout.fresh
+                text = tr("snd_found", n=fresh) if fresh else tr("snd_found_none")
+                self.toast.emit("ok", text if whole else f"{text}. {tr('snd_later')}")
+
+        def fail(error: Exception) -> None:
+            self._scanning = False
+            self._scanned = self._looked = time.monotonic()
+            self.toast.emit("bad", explain(error))
+            self._fill()
+
+        self._jobs.run(com.inside(work), finish, fail)
+
+    def _marks_now(self) -> dict[str, int]:
+        return library.marks([*library.own_folders(), *self._shelf.folders])
+
+    def _stepper(self):
+        """Рассказывает странице, где сейчас ищем, но не чаще, чем она успевает показать."""
         told = [0.0]
 
         def step(place: str) -> None:
@@ -234,64 +263,89 @@ class Sounds(QObject):
                 told[0] = time.monotonic()
                 self._jobs.ui(lambda: self._scan_step(place))
 
-        def finish(whole: bool) -> None:
-            self._scanning = False
-            self._scanned = time.monotonic() if whole else 0.0
-            self._fill()
-            if loud and whole:
-                fresh = self._scout.fresh
-                self.toast.emit("ok", tr("snd_found", n=fresh) if fresh else tr("snd_found_none"))
-
-        def fail(error: Exception) -> None:
-            self._scanning, self._scanned = False, time.monotonic()
-            self.toast.emit("bad", explain(error))
-            self._fill()
-
-        self._jobs.run(com.inside(lambda: self._scout.run(games, True, self._stop_scan.is_set, step)), finish, fail)
+        return step
 
     def _scan_step(self, place: str) -> None:
-        if self._scanning:
+        if self._scanning or self._bringing:
             self._place = place or self._place
             if not self._refill.isActive():
                 self._refill.start()
 
-    def _on_game(self) -> None:
-        if self._game.current:
-            self._stop_scan.set()
+    def _peep(self) -> None:
+        """Не скачалось ли что-нибудь. Сравнивает только отметки папок, это несколько миллисекунд."""
+        def work() -> tuple[dict[str, int], int]:
+            marks, old = self._marks_now(), self._marks
+            fresh = [folder for folder, now in marks.items() if old and old.get(folder) != now]
+            if not fresh:
+                return marks, 0
+            scout = library.Scout(self._shelf, measure)
+            wet = scout.glance(fresh)  # что-то ещё пишется: оставляем старые отметки, чтобы вернуться сюда
+            return (old if wet else marks), scout.fresh
+
+        def finish(result: tuple[dict[str, int], int]) -> None:
+            self._marks, fresh = result
+            if fresh:
+                self._fill()
+            if self._watching:
+                self._watch.start()
+
+        if winapi.WINDOWS:
+            self._jobs.run(com.inside(work), finish, lambda _error: finish(({}, 0)))
 
     @Slot()
     def addFolder(self) -> None:
-        picked = self._ask(QFileDialog.FileMode.Directory)
-        if picked and self._shelf.add_folder(os.path.normpath(picked[0])):
-            self._scanned = 0.0
-            self.scan(True)
-        self.listed.emit()
+        self.bring(self._ask(QFileDialog.FileMode.Directory), asked=True)
 
     @Slot()
     def addFiles(self) -> None:
-        picked = [os.path.normpath(path) for path in self._ask(QFileDialog.FileMode.ExistingFiles)]
-        if not picked:
+        self.bring(self._ask(QFileDialog.FileMode.ExistingFiles), asked=True)
+
+    @staticmethod
+    def fits(paths: list[str]) -> bool:
+        """Есть ли среди этого звуки или папки."""
+        return any(Path(path).suffix.lower() in library.KINDS or os.path.isdir(path) for path in paths)
+
+    def bring(self, paths: list[str], asked: bool = False) -> None:
+        """Файлы и папки, которые человек перетащил в окно или выбрал сам (asked). Игре это не мешает, берём сразу."""
+        if not paths:
             return
+        if self._bringing:
+            self.toast.emit("info", tr("snd_wait"))
+            return
+        paths = [os.path.normpath(path) for path in paths]
+        allowed = [path for path in paths if winapi.may_open(os.path.join(path, ""))]
+        if not allowed:
+            self.toast.emit("info", tr("snd_game_folder"))
+            return
+        self._bringing, self._place = True, ""
+        self.listed.emit()
+        scout = library.Scout(self._shelf, measure)
 
-        def work() -> int:
-            good = 0
-            for path in picked:
-                found = library.single(path)
-                try:
-                    good += bool(found and self._shelf.add(found, measure(path), picked=True))
-                except NoCodecs:
-                    raise
-                except OSError:
-                    LOG.info("Не звук: %s", path)
-            self._shelf.save()
-            return good
+        def finish(result: tuple[list[str], int]) -> None:
+            self._bringing = False
+            keys, bad = result
+            self._fill()
+            if keys and not set(keys) & set(self._found):  # добавил, а в списке сейчас другое
+                self._view, self._folder, self._search = "mine", "", ""
+                self._fill()
+            if keys:
+                text = tr("snd_added_part", n=len(keys), bad=bad) if bad else tr("snd_added", n=len(keys))
+                if asked and not self._config["sound_drop_told"]:
+                    self._config["sound_drop_told"] = True
+                    text += f". {tr('snd_drop_tip')}"
+                self.toast.emit("warn" if bad else "ok", text)
+                rows = [self._found.index(key) for key in keys if key in self._found[:SHOWN]]
+                if rows:
+                    self.arrived.emit(min(rows))
+            else:
+                self.toast.emit("warn", tr("snd_added_part", n=0, bad=bad) if bad else tr("snd_folder_none"))
 
-        def finish(good: int) -> None:
-            bad = len(picked) - good
-            self.toast.emit("warn" if bad else "ok", tr("snd_added_part", n=good, bad=bad) if bad else tr("snd_added", n=good))
+        def fail(error: Exception) -> None:
+            self._bringing = False
+            self.toast.emit("bad", explain(error))
             self._fill()
 
-        self._jobs.run(com.inside(work), finish, lambda error: self.toast.emit("bad", explain(error)))
+        self._jobs.run(com.inside(lambda: scout.bring(allowed, self._stop_scan.is_set, self._stepper())), finish, fail)
 
     @staticmethod
     def _ask(mode: QFileDialog.FileMode) -> list[str]:
@@ -396,7 +450,7 @@ class Sounds(QObject):
             return
         self._start(key, lone=one.short)
         if self._now.get("key") == key:
-            self.say.emit("music", self._now["name"], BLUE)
+            self.say.emit("music", self._now["name"], "accent")
 
     # --- что играть дальше ----------------------------------------------------------------------------
 
@@ -540,7 +594,7 @@ class Sounds(QObject):
         """Клавиши меняют сразу обе громкости: в игре некогда выбирать, какую."""
         for side in (ME, THEM):
             self._set_volume(side, self._volumes[side] + step)
-        self.say.emit("volume-2", tr("snd_volume", them=round(self._volumes[THEM] * 100), me=round(self._volumes[ME] * 100)), BLUE)
+        self.say.emit("volume-2", tr("snd_volume", them=round(self._volumes[THEM] * 100), me=round(self._volumes[ME] * 100)), "accent")
 
     @Slot(bool)
     def setEven(self, on: bool) -> None:
@@ -611,7 +665,7 @@ class Sounds(QObject):
         """Первое нажатие открывает меню, следующие листают, после последнего листа закрывают."""
         pages = (len(self._choice()) + MENU - 1) // MENU
         if not pages:
-            self.say.emit("music", tr("snd_menu_empty"), YELLOW)
+            self.say.emit("music", tr("snd_menu_empty"), "warn")
             return
         if self._menu + 1 >= pages:
             self.closeMenu()
@@ -666,7 +720,8 @@ class Sounds(QObject):
     total = Property(int, lambda self: self._total, notify=listed)
     shown = Property(int, lambda self: min(self._total, SHOWN), notify=listed)
     known = Property(int, lambda self: len(self._shelf.all()), notify=listed)
-    scanning = Property(bool, lambda self: self._scanning, notify=listed)
+    scanning = Property(bool, lambda self: self._scanning or self._bringing, notify=listed)
+    query = Property(str, lambda self: self._search, notify=listed)
     place = Property(str, lambda self: self._place, notify=listed)
     folders = Property("QVariantList", lambda self: list(self._shelf.folders), notify=listed)
     current = Property(str, lambda self: self._now.get("key", ""), notify=moved)

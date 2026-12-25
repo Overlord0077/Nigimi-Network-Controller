@@ -7,6 +7,8 @@ Item {
     readonly property int gap: Theme.gap
     readonly property var card: Profiles.card
     readonly property bool leveled: Profiles.levels.length > 0
+    // что настройка грузит: видеокарту, процессор с памятью или всё сразу. Цвета те же, что у плиток на главной
+    readonly property var loads: ({ "card": Theme.gpu, "mind": Theme.ram, "both": Theme.cpu })
     Component.onCompleted: Profiles.refresh()
     // игру закрыли или открыли, пока страница на экране
     Timer { interval: 1500; repeat: true; running: page.visible && win.visible; onTriggered: Profiles.watch() }
@@ -135,6 +137,7 @@ Item {
                 required property string key
                 required property string icon_
                 required property int gain
+                required property string needs
                 required property string title
                 required property string text
                 required property string now
@@ -152,7 +155,7 @@ Item {
                 activeFocusOnTab: change
                 Keys.onSpacePressed: Profiles.toggle(key)
                 Tick { id: tick; anchors { left: parent.left; verticalCenter: parent.verticalCenter } checked: row.picked; focused: row.activeFocus; done: !row.change }
-                IconBox { id: pic2; anchors { left: tick.right; leftMargin: 14; verticalCenter: parent.verticalCenter } icon: row.icon_; size: 34; lit: row.change }
+                IconBox { id: pic2; anchors { left: tick.right; leftMargin: 14; verticalCenter: parent.verticalCenter } icon: row.icon_; tone: page.loads[row.needs] || Theme.accent; size: 34; lit: row.change }
                 Column {
                     id: words
                     anchors { left: pic2.right; leftMargin: 14; right: power.left; rightMargin: 14; verticalCenter: parent.verticalCenter }

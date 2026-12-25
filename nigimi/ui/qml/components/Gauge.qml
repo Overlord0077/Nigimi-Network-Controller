@@ -5,6 +5,7 @@ Item {
     property real value: 0
     property color colorA: Theme.accent
     property color colorB: Theme.accent2
+    property color track: Theme.alpha(Theme.line, 0.9)
     property real thickness: 6
     property real glow: 0.55
     property real shown: value
@@ -17,7 +18,7 @@ Item {
         property real glow: root.glow
         property color colorA: root.colorA
         property color colorB: root.colorB
-        property color track: Qt.rgba(0.13, 0.16, 0.25, 0.9)
+        property color track: root.track
         property real arcWidth: root.thickness
         fragmentShader: "../../shaders/arc.frag.qsb"
     }

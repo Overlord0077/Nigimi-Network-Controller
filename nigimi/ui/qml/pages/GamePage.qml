@@ -7,14 +7,14 @@ Item {
         id: head
         title: Tr.s.nav_game
         text: Tr.s["game_text_" + App.gameTab]
-        tabs: [{ key: "mode", icon: "swords", text: Tr.s.game_tab_mode }, { key: "lag", icon: "stethoscope", text: Tr.s.game_tab_lag },
+        tabs: [{ key: "mode", icon: "zap", text: Tr.s.game_tab_mode }, { key: "lag", icon: "stethoscope", text: Tr.s.game_tab_lag },
                { key: "lists", icon: "list-checks", text: Tr.s.game_tab_lists }]
         tab: App.gameTab
         onPicked: (key) => App.gameTab = key
         NeonButton {
             kind: "solid"
             tone: Game.active ? Theme.ok : Theme.accent
-            icon: Game.active ? "power" : "swords"
+            icon: "power"
             busy: Game.busy
             enabled: !Game.busy && Game.benchState !== "running"
             text: Game.active ? Tr.s.game_stop : Tr.s.game_start

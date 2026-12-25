@@ -11,7 +11,7 @@ Scroller {
             id: row
             required property var modelData
             readonly property int steps: ({ easy: 4, fine: 3, hard: 2, no: 1 })[modelData.level]
-            readonly property color hue: ({ easy: Theme.ok, fine: "#b6f24a", hard: Theme.warn, no: Theme.mute })[modelData.level]
+            readonly property color hue: ({ easy: Theme.ok, fine: Theme.fair, hard: Theme.warn, no: Theme.mute })[modelData.level]
             width: parent.width
             height: 64
             padding: 0

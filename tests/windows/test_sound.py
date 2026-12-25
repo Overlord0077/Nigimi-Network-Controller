@@ -396,7 +396,8 @@ def test_scout_finds_and_measures(tmp_path):
         with Decoder(path) as decoder:
             return decoder.length
 
-    assert library.Scout(shelf, measure).run([], False, lambda: False, lambda _place: None)
+    # остальные диски сейчас трогать нельзя, как во время игры: свою папку она всё равно смотрит, а обход ещё не закончен
+    assert not library.Scout(shelf, measure).run([], lambda: False, lambda: False, lambda _place: None)
     mine = [one for one in Shelf().all() if one.path.startswith(str(folder))]
     assert [library.title(one.path) for one in mine] == ["гудок"]
     assert mine[0].length == pytest.approx(1.0, abs=0.05)

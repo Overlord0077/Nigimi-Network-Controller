@@ -47,14 +47,14 @@ Item {
                     Column {
                         id: startList
                         anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
-                        OptionRow { icon: "rocket"; title: Tr.s.set_autostart; text: Tr.s.set_autostart_text
+                        OptionRow { icon: "rocket"; tone: Theme.turn(0); title: Tr.s.set_autostart; text: Tr.s.set_autostart_text
                             NeonSwitch { checked: Settings.autostart; busy: App.autostartBusy; label: Tr.s.set_autostart; onToggled: (v) => App.setAutostart(v) } }
-                        OptionRow { icon: "app-window"; title: Tr.s.set_hidden; text: Tr.s.set_hidden_text
+                        OptionRow { icon: "app-window"; tone: Theme.turn(1); title: Tr.s.set_hidden; text: Tr.s.set_hidden_text
                             NeonSwitch { checked: Settings.startHidden; label: Tr.s.set_hidden; onToggled: (v) => Settings.set("start_hidden", v) } }
-                        OptionRow { icon: "eye-off"; tone: Settings.stealth ? Theme.ok : Theme.accent; title: Tr.s.set_stealth
+                        OptionRow { icon: "eye-off"; tone: Settings.stealth ? Theme.ok : Theme.turn(2); title: Tr.s.set_stealth
                             text: Settings.stealth ? (Settings.hotkeyShow !== "" ? Tr.f("set_stealth_on", { key: Settings.hotkeyShow }) : Tr.s.set_stealth_nokey) : Tr.s.set_stealth_text
                             NeonSwitch { checked: Settings.stealth; tone: Theme.ok; label: Tr.s.set_stealth; onToggled: (v) => Settings.set("stealth", v) } }
-                        OptionRow { icon: "network"; title: Tr.s.set_keep; text: Tr.s.set_keep_text; divider: false
+                        OptionRow { icon: "network"; tone: Theme.turn(3); title: Tr.s.set_keep; text: Tr.s.set_keep_text; divider: false
                             NeonSwitch { checked: Settings.keepRules; label: Tr.s.set_keep; onToggled: (v) => Settings.set("keep_rules", v) } }
                     }
                 }
@@ -93,7 +93,7 @@ Item {
                     Column {
                         id: lookList
                         anchors { left: parent.left; right: parent.right; leftMargin: 6; rightMargin: 6 }
-                        OptionRow { icon: "languages"; title: Tr.s.set_language
+                        OptionRow { icon: "languages"; tone: Theme.turn(1); title: Tr.s.set_language
                             Dropdown {
                                 width: 176
                                 model: Lang.languages
@@ -102,9 +102,9 @@ Item {
                                 currentIndex: { for (var i = 0; i < Lang.languages.length; i++) if (Lang.languages[i].key === Lang.code) return i; return 0 }
                                 onActivated: (i) => Settings.set("language", Lang.languages[i].key)
                             } }
-                        OptionRow { icon: "picture-in-picture-2"; title: Tr.s.mini; text: Tr.s.set_mini_text
+                        OptionRow { icon: "picture-in-picture-2"; tone: Theme.turn(2); title: Tr.s.mini; text: Tr.s.set_mini_text
                             NeonSwitch { checked: Settings.miniVisible; label: Tr.s.mini; onToggled: App.toggleMini() } }
-                        OptionRow { icon: "activity"; title: Tr.s.set_box; text: Tr.s.set_box_text; divider: false
+                        OptionRow { icon: "activity"; tone: Theme.turn(3); title: Tr.s.set_box; text: Tr.s.set_box_text; divider: false
                             NeonSwitch { checked: Settings.box; label: Tr.s.set_box; onToggled: (v) => Settings.set("box", v) } }
                     }
                 }

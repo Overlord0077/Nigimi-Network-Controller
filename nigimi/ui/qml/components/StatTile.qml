@@ -14,9 +14,10 @@ Card {
     property var history: []
     property real ceiling: 100
     property color toneA: Theme.accent
-    property color toneB: Theme.accent2
+    property color toneB: Theme.light(toneA, 0.45)
     padding: 0
     hoverable: true
+    wash: 0.42
     tone: toneA
     tone2: toneB
 

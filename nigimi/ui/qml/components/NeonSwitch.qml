@@ -28,7 +28,7 @@ FocusScope {
         spread: 8
         stroke: root.activeFocus ? 2 : 1.3
         colorA: Theme.mix(Theme.lineHi, root.tone, root.on)
-        colorB: Theme.mix(Theme.lineHi, root.tone === Theme.accent ? Theme.accent2 : root.tone, root.on)
+        colorB: Theme.mix(Theme.lineHi, root.tone === Theme.accent ? Theme.accentLow : root.tone, root.on)
         fillA: Theme.alpha(Theme.mix(Theme.surfaceSolid, root.tone, root.on * 0.34), 0.95)
         fillB: Theme.alpha(Theme.mix(Theme.surfaceSolid, root.tone, root.on * 0.20), 0.95)
         glow: root.on * (area.containsMouse ? 0.85 : 0.5) + (area.containsMouse ? 0.08 : 0)
@@ -40,7 +40,7 @@ FocusScope {
         width: 18; height: 18; radius: 9
         y: (parent.height - height) / 2
         x: 5 + (parent.width - width - 10) * root.on
-        color: Theme.mix(Qt.color("#7c88a8"), Qt.color("#ffffff"), root.on)
+        color: Theme.light(Theme.knob, root.on)
     }
     MouseArea {
         id: area

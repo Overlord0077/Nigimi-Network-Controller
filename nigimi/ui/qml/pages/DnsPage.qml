@@ -13,11 +13,29 @@ Item {
         tabs: [{ key: "programs", icon: "list-checks", text: Tr.s.net_tab_programs }, { key: "link", icon: "route", text: Tr.s.net_tab_link }, { key: "dns", icon: "waypoints", text: "DNS" }]
         tab: App.networkTab
         onPicked: (key) => App.networkTab = key
+        Label { visible: Dns.canSecure; anchors.verticalCenter: parent.verticalCenter; text: Tr.s.dns_secure; color: Theme.dim; font.pixelSize: 13 }
+        NeonSwitch {
+            visible: Dns.canSecure
+            anchors.verticalCenter: parent.verticalCenter
+            checked: Dns.secure
+            enabled: Dns.busy === ""
+            label: Tr.s.dns_secure
+            onToggled: (v) => Dns.setSecure(v)
+            HoverHandler { id: over }
+            Tip { text: Tr.s.dns_secure_text; shown: over.hovered; below: true }
+        }
         NeonButton { kind: "solid"; icon: "gauge"; busy: Dns.busy === "measure"; enabled: Dns.busy === ""; text: Dns.busy === "measure" ? Tr.s.dns_measuring : Tr.s.dns_measure; onClicked: Dns.measure() }
+    }
+    Notice {
+        id: say
+        anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: visible ? 12 : 0 }
+        kind: Dns.noteKind
+        text: Dns.note
+        busy: Dns.busy !== ""
     }
     ListView {
         id: list
-        anchors { left: parent.left; right: parent.right; top: head.bottom; topMargin: 6; bottom: foot.top; bottomMargin: 8; leftMargin: -12; rightMargin: -14 }
+        anchors { left: parent.left; right: parent.right; top: say.bottom; topMargin: 6; bottom: foot.top; bottomMargin: 8; leftMargin: -12; rightMargin: -14 }
         leftMargin: 12; rightMargin: 14; topMargin: 8; bottomMargin: 8
         clip: true
         spacing: 10
@@ -30,6 +48,7 @@ Item {
             required property string address
             required property real ms
             required property real loss
+            required property bool secure
             required property bool measured
             required property bool current
             required property bool best
@@ -59,9 +78,21 @@ Item {
                 height: 20
                 visible: row.measured
                 Meter {
-                    anchors { left: parent.left; right: value.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                    anchors { left: parent.left; right: safe.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                     value: row.ms < 0 ? 0 : row.ms / 120
                     tone: row.ms < 40 ? Theme.ok : (row.ms < 80 ? Theme.warn : Theme.mute)
+                }
+                Icon {
+                    id: safe
+                    anchors { right: value.left; verticalCenter: parent.verticalCenter }
+                    width: row.secure ? 15 : 0
+                    visible: row.secure
+                    name: "lock"
+                    size: 15
+                    weight: 2
+                    color: Theme.ok
+                    HoverHandler { id: lockOver }
+                    Tip { text: Tr.s.dns_locked; shown: lockOver.hovered }
                 }
                 Label { id: value; anchors { right: parent.right; verticalCenter: parent.verticalCenter } width: 72; horizontalAlignment: Text.AlignRight; font.family: Theme.display; font.pixelSize: 15; color: row.ms < 0 ? Theme.mute : Theme.text; text: row.ms < 0 ? Tr.s.dns_silent : Fmt.ms(row.ms) + " " + Tr.s.u_ms }
             }
@@ -72,7 +103,7 @@ Item {
                 layoutDirection: Qt.RightToLeft
                 spacing: 10
                 NeonButton { visible: !row.current; compact: true; kind: row.best ? "solid" : "outline"; busy: Dns.busy === row.key; enabled: Dns.busy === ""; text: Tr.s.dns_set; onClicked: Dns.apply(row.key) }
-                Chip { anchors.verticalCenter: parent.verticalCenter; visible: row.current; tone: Theme.accent; icon: "check"; text: Tr.s.dns_current }
+                Chip { anchors.verticalCenter: parent.verticalCenter; visible: row.current; tone: Theme.accent; icon: Dns.locked ? "lock" : "check"; text: Tr.s.dns_current }
                 Chip { anchors.verticalCenter: parent.verticalCenter; visible: row.best; tone: Theme.ok; icon: "trending-up"; text: Tr.s.dns_best }
             }
         }

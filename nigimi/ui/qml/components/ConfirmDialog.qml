@@ -14,7 +14,7 @@ Item {
     function ask(o) { options = o; shown = true; opacity = 1; yes.forceActiveFocus() }
     function close() { shown = false; opacity = 0 }
 
-    Rectangle { anchors.fill: parent; color: "#c004050a" }
+    Rectangle { anchors.fill: parent; color: Theme.veil }
     MouseArea { anchors.fill: parent; hoverEnabled: true; enabled: root.shown; onClicked: root.close(); onWheel: (w) => w.accepted = true }
     Keys.onEscapePressed: root.close()
 
@@ -24,7 +24,7 @@ Item {
         height: box.implicitHeight + 52
         scale: root.shown ? 1 : 0.96
         Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-        NeonRect { anchors.fill: parent; radius: 20; stroke: 1.4; spread: 20; glow: 0.45; colorA: root.tone; colorB: root.options.danger ? root.tone : Theme.accent2; fillA: "#fa0e121e"; fillB: "#fa0a0d16" }
+        NeonRect { anchors.fill: parent; radius: 20; stroke: 1.4; spread: 20; glow: 0.45; colorA: root.tone; colorB: root.options.danger ? root.tone : Theme.accent2; fillA: Theme.panel; fillB: Theme.alpha(Theme.far, 0.98) }
         MouseArea { anchors.fill: parent }
         Column {
             id: box

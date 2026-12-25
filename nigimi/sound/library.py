@@ -6,6 +6,7 @@ import ctypes
 import html
 import os
 import re
+import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -22,6 +23,9 @@ BIGGEST = 200 * MB
 LONGEST = 30 * 60
 SHORT = 30  # до стольких секунд это звук, дальше уже музыка
 DEEPEST = 12
+WET = 3  # секунд: файл моложе этого, может быть, ещё пишется
+NEAR = 300  # за столькими вложенными папками следим, чтобы заметить скачанное
+BREATH = 0.03  # пауза после каждого нового звука, пока идёт игра: процессор нужнее ей
 OWN = {"music": "{4BD8D571-6D19-48D3-BE97-422220080E43}", "downloads": winapi.DOWNLOADS,
        "desktop": "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}", "documents": winapi.DOCUMENTS,
        "videos": "{18989B1D-99B5-455B-841C-AB7C74E4DDFC}"}
@@ -74,8 +78,33 @@ def single(path: str) -> Found | None:
         return None
 
 
+def marks(folders: Iterable[str]) -> dict[str, int]:
+    """Отметки времени: такая меняется, когда в самой папке появился, пропал или сменил имя файл.
+
+    Смотрим и те папки, что лежат прямо в этих: Telegram, например, складывает скачанное в свою внутри «Загрузок».
+    """
+    found = {}
+    for folder in folders:
+        inside = []
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    name = entry.name.lower()
+                    if entry.is_dir(follow_symlinks=False) and name not in STRANGE and not name.startswith("."):
+                        inside.append(entry.path)
+        except OSError:
+            pass
+        for path in (folder, *inside[:NEAR]):
+            if winapi.may_open(os.path.join(path, "")):
+                try:
+                    found[path] = os.stat(path).st_mtime_ns
+                except OSError:
+                    found[path] = 0
+    return found
+
+
 def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Callable[[], bool] = lambda: False,
-         own: bool = True) -> Iterator[Found]:
+         own: bool = True, deepest: int = DEEPEST) -> Iterator[Found]:
     """Обходит папку. Туда, где лежат программы, не заглядывает: их звуки человеку не нужны."""
     skip = tuple(folder.lower().rstrip("\\/") for folder in skip if folder)
     waiting = [(root, 0)]
@@ -110,7 +139,7 @@ def walk(root: str, kinds: Iterable[str], skip: Iterable[str] = (), stopped: Cal
         if depth and (program or ("bin" in names and names & TOOLS) or PROJECT <= names):
             continue
         yield from sounds
-        if depth < DEEPEST:
+        if depth < deepest:
             waiting += reversed(inside)
 
 
@@ -177,23 +206,34 @@ def other_places(games: Iterable[str], known: Iterable[str]) -> tuple[list[str],
 
 
 class Scout:
-    """Обход всех мест, где бывают звуки. Работает в фоне и уступает диск остальным программам."""
+    """Обход мест, где бывают звуки. Работает в фоне и уступает диск остальным программам."""
 
     def __init__(self, shelf, measure: Callable[[str], float]) -> None:
         self._shelf, self._measure = shelf, measure
         self._stopped: Callable[[], bool] = lambda: False
         self._told: Callable[[str], None] = lambda _place: None
+        self._anywhere: Callable[[], bool] = lambda: True
         self._judge = Judge((), ())
+        self._now = 0  # когда звук появился в списке. 0: список собираем впервые, новинок ещё нет
         self.fresh = 0
+
+    def _begin(self, stopped: Callable[[], bool], told: Callable[[str], None]) -> None:
+        self._stopped, self._told, self.fresh = stopped, told, 0
+        self._now = int(time.time()) if self._shelf.all() else 0
 
     def sort_out(self) -> None:
         """Делит звуки на свои и чужие. Новые потом делятся сразу, как только нашлись."""
         self._judge = Judge(own_folders(), self._shelf.folders)
         self._shelf.sort_out(self._judge.owner)
 
-    def run(self, games: Iterable[str], everywhere: bool, stopped: Callable[[], bool], told: Callable[[str], None]) -> bool:
-        """True, если успели обойти всё, что просили."""
-        self._stopped, self._told, self.fresh = stopped, told, 0
+    def run(self, games: Iterable[str], anywhere: Callable[[], bool], stopped: Callable[[], bool],
+            told: Callable[[str], None]) -> bool:
+        """Сначала папки человека, потом остальные диски. True, если обошли всё.
+
+        anywhere: можно ли сейчас трогать остальные диски. Пока идёт игра, они нужны ей, а «Загрузки» и «Музыка» ей не мешают.
+        """
+        self._begin(stopped, told)
+        self._anywhere = anywhere
         with _in_background():
             gone = self._shelf.tidy()
             self.sort_out()
@@ -206,13 +246,58 @@ class Scout:
             own = [*self._shelf.folders, *own_folders()]
             for folder in own:
                 self._look(folder, KINDS, ())
-            if everywhere and not stopped():
+            if anywhere() and not stopped():
+                self._stopped = lambda: stopped() or not anywhere()
                 letters, skip = other_places(games, own)
                 for letter in letters:
                     self._look(letter, MUSIC, skip, own=False)
         if self.fresh or gone:
             self._shelf.save()
-        return not stopped()
+        return anywhere() and not stopped()
+
+    def glance(self, folders: Iterable[str]) -> bool:
+        """Только сами папки, без вложенных: сюда браузер кладёт скачанное. True, если какой-то файл ещё пишется."""
+        self._begin(lambda: False, lambda _place: None)
+        self._judge, wet = Judge(own_folders(), self._shelf.folders), False
+        with _in_background():
+            for folder in folders:
+                for one in walk(folder, KINDS, deepest=0):
+                    if 0 <= time.time() - one.changed < WET:
+                        wet = True
+                    else:
+                        self._take(one)
+        if self.fresh:
+            self._shelf.save()
+        return wet
+
+    def bring(self, paths: Iterable[str], stopped: Callable[[], bool], told: Callable[[str], None]) -> tuple[list[str], int]:
+        """Файлы и папки, которые человек принёс сам. Возвращает ключи звуков и сколько файлов не подошло."""
+        self._begin(stopped, told)
+        files, inside, bad = [], [], 0
+        with _in_background():
+            for path in paths:
+                if os.path.isdir(path):
+                    told(path)
+                    found = [one for one in walk(path, KINDS, stopped=stopped) if self._keep(one)]
+                    if found:
+                        self._shelf.add_folder(path)
+                    inside += found
+                elif (one := single(path)) and self._keep(one, again=True):
+                    files.append(one)
+                else:
+                    LOG.info("Не звук: %s", path)
+                    bad += 1
+            self.sort_out()  # папка, которую выбрал человек, своя, даже если лежит внутри чужой
+        keys = [self._shelf.bring(one.path, one in files) for one in (*files, *inside)]
+        self._shelf.save()
+        return keys, bad
+
+    def _keep(self, found: Found, again: bool = False) -> bool:
+        """Есть ли звук на полке, а если нет, кладёт. again: проверить ещё раз то, что в прошлый раз не открылось."""
+        if self._shelf.known(found) and (self._shelf.has(found.path) or not again):
+            return self._shelf.has(found.path)
+        self._told("")
+        return self._shelf.add(found, self._length(found.path))
 
     def _look(self, folder: str, kinds: Iterable[str], skip: Iterable[str], own: bool = True) -> None:
         self._told(folder)
@@ -221,18 +306,23 @@ class Scout:
             if self._stopped():
                 return
 
-    def _take(self, found: Found) -> None:
-        if self._shelf.known(found):
-            return
+    def _length(self, path: str) -> float:
+        """Сколько секунд длится. 0: Windows не смогла открыть."""
         try:
-            length = self._measure(found.path)
+            return self._measure(path)
         except OSError as exc:
             if type(exc).__name__ == "NoCodecs":
                 raise
-            length = 0.0
-        if self._shelf.add(found, length, self._judge.owner(found.path) or ""):
+            return 0.0
+
+    def _take(self, found: Found) -> None:
+        if self._shelf.known(found):
+            return
+        if self._shelf.add(found, self._length(found.path), self._judge.owner(found.path) or "", added=self._now):
             self.fresh += 1
             self._told("")
+        if not self._anywhere():
+            time.sleep(BREATH)
 
 
 @contextmanager

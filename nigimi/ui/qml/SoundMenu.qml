@@ -16,7 +16,7 @@ Window {
         anchors { fill: parent; margins: 18 }
         LayoutMirroring.enabled: Tr.rtl
         LayoutMirroring.childrenInherit: true
-        NeonRect { anchors.fill: parent; radius: 18; spread: 6; pad: 18; stroke: 1.4; glow: 0.55; fillA: "#f20b0e18" }
+        NeonRect { anchors.fill: parent; radius: 18; spread: 6; pad: 18; stroke: 1.4; glow: 0.55; fillA: Theme.panel }
         Column {
             id: body
             anchors { left: parent.left; right: parent.right; top: parent.top; margins: 20 }

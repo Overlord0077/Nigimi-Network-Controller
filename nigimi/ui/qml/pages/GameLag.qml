@@ -77,7 +77,7 @@ Item {
                 required property int index
                 width: ListView.view.width - 8
                 height: body.implicitHeight + 22
-                IconBox { id: pic; anchors { left: parent.left; top: parent.top; topMargin: 10 } icon: row.icon_; tone: row.tone; size: 34 }
+                IconBox { id: pic; anchors { left: parent.left; top: parent.top; topMargin: 10 } icon: row.icon_; tone: Theme.named(row.tone); size: 34 }
                 Column {
                     id: body
                     anchors { left: pic.right; leftMargin: 14; right: parent.right; top: parent.top; topMargin: 10 }

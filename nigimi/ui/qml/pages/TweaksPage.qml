@@ -4,7 +4,10 @@ import "../components"
 // Настройки самой Windows. Каждая показывает настоящее состояние и возвращается одним щелчком.
 Item {
     id: page
-    property string group: "all"
+    // чинить уже нечего, а вкладка с починкой ещё открыта: показываем всё
+    readonly property string group: App.tweaksTab === "repair" && !Tweaks.hasRepairs ? "all" : App.tweaksTab
+    // у каждого раздела свой цвет: и на кнопке раздела, и на его карточках
+    readonly property var tones: ({ "games": Theme.accent, "input": Theme.accent2, "background": Theme.spark, "quiet": Theme.spark2, "look": Theme.accentLow, "repair": Theme.warn })
     Component.onCompleted: Tweaks.refresh()
 
     PageHead {
@@ -25,13 +28,17 @@ Item {
         y: head.height + 12
         spacing: 8
         Repeater {
-            model: ["all", "games", "input", "background", "quiet", "look"]
+            model: ["all", "repair", "games", "input", "background", "quiet", "look"]
             Chip {
                 required property string modelData
+                readonly property bool repair: modelData === "repair"
+                visible: !repair || Tweaks.hasRepairs
                 selectable: true
                 selected: page.group === modelData
+                tone: page.tones[modelData] || Theme.accent
+                icon: repair ? "wrench" : ""
                 text: Tr.s["group_" + modelData]
-                onClicked: page.group = modelData
+                onClicked: App.tweaksTab = modelData
             }
         }
     }
@@ -57,6 +64,7 @@ Item {
                     required property bool reboot
                     required property bool relogin
                     required property bool ours
+                    required property string note
                     readonly property bool on: mode === "on"
                     visible: page.group === "all" || page.group === group
                     width: (grid.width - grid.columnSpacing) / 2
@@ -64,8 +72,10 @@ Item {
                     padding: 15
                     hoverable: true
                     active: on
+                    tone: page.tones[group] || Theme.accent
+                    tone2: Theme.mix(tone, Theme.bg, 0.45)
                     glow: 0
-                    IconBox { id: box; anchors.left: parent.left; icon: card.icon; lit: card.on; size: 40 }
+                    IconBox { id: box; anchors.left: parent.left; icon: card.icon; tone: card.tone; lit: card.on || card.hovered; size: 40 }
                     Label {
                         id: name
                         anchors { left: box.right; leftMargin: 14; right: toggle.left; rightMargin: 12; top: parent.top; topMargin: 1 }
@@ -75,7 +85,7 @@ Item {
                     }
                     Label {
                         anchors { left: name.left; right: toggle.left; rightMargin: 12; top: name.bottom; topMargin: 4 }
-                        text: Tr.s["tw_" + card.key + "_text"]
+                        text: Tr.s["tw_" + card.key + "_text"] + (card.note ? ". " + card.note : "")
                         color: Theme.dim
                         font.pixelSize: 12
                         wrapMode: Text.WordWrap
@@ -87,13 +97,14 @@ Item {
                         anchors { right: parent.right; top: parent.top; topMargin: 4 }
                         checked: card.on
                         busy: card.busy
+                        tone: card.tone
                         label: name.text
                         onToggled: (v) => Tweaks.set(card.key, v)
                     }
                     Row {
                         anchors { left: name.left; bottom: parent.bottom; bottomMargin: -2 }
                         spacing: 6
-                        Chip { visible: card.recommended && !card.on; tone: Theme.accent; icon: "sparkles"; text: Tr.s.tweak_good }
+                        Chip { visible: card.recommended && !card.on; tone: card.tone; icon: "sparkles"; text: Tr.s.tweak_good }
                         Chip { visible: card.mode === "mixed"; tone: Theme.warn; text: Tr.s.tweak_mixed }
                         Chip { visible: card.reboot; tone: Theme.warn; icon: "power"; text: Tr.s.tweak_reboot }
                         Chip { visible: card.relogin; tone: Theme.dim; icon: "users"; text: Tr.s.tweak_relogin }

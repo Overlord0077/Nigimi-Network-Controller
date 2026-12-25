@@ -102,3 +102,19 @@ def test_list_of_the_previous_version_opens(tmp_path):
     del stored["choice"], stored["sounds"][0]["owner"], stored["sounds"][0]["picked"]
     shelf._path.write_text(json.dumps(stored), encoding="utf-8")
     assert len(Shelf().all()) == 1 and Shelf().needed(Shelf().all()[0])
+
+
+def test_brought_sound_is_new_and_wanted(tmp_path, monkeypatch):
+    shelf = Shelf()
+    [song] = fill(shelf, tmp_path, "Песня.mp3")
+    assert shelf.get(song).added == 0 and shelf.get(song).since == 1  # был здесь с самого начала
+    shelf.want(shelf.get(song).group, False)
+    shelf.hide(song)
+    monkeypatch.setattr("nigimi.sound.shelf.time.time", lambda: 500.9)
+    assert shelf.bring(str(tmp_path / "Песня.mp3"), picked=False) == song
+    shelf.save()
+    again = Shelf()
+    assert [one.key for one in again.all()] == [song] and again.needed(again.get(song))
+    assert again.get(song).added == again.get(song).since == 500 and not again.get(song).picked
+    again.bring(str(tmp_path / "Песня.mp3"), picked=True)
+    assert again.get(song).picked

@@ -7,7 +7,7 @@ FocusScope {
     property string icon: ""
     property string kind: "outline"
     property color tone: Theme.accent
-    property color tone2: tone === Theme.accent ? Theme.accent2 : tone
+    property color tone2: tone === Theme.accent ? Theme.accentLow : tone
     property bool busy: false
     property bool compact: false
     property real fontSize: compact ? 13 : 14
@@ -79,7 +79,7 @@ FocusScope {
             text: root.text
             strong: true
             font.pixelSize: root.fontSize
-            color: root.solid ? "#05070c" : (root.quiet ? (root.hovered ? Theme.text : Theme.dim) : Theme.mix(Theme.text, root.tone, 0.18))
+            color: root.solid ? Theme.onAccent : (root.quiet ? (root.hovered ? Theme.text : Theme.dim) : Theme.mix(Theme.text, root.tone, 0.18))
         }
     }
 

@@ -13,6 +13,8 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorB;
     vec4 base;
     float corner;
+    vec4 colorC;
+    vec4 far;
 };
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -40,7 +42,9 @@ float drops(vec2 uv, float wide, float tall, float speed, float seed) {
 
 void main() {
     vec2 uv = qt_TexCoord0 * size;
-    vec3 c = base.rgb;
+    // у окна два тёмных цвета, а в дальнем углу отсвет третьего: так видна глубина
+    vec3 c = mix(base.rgb, far.rgb, smoothstep(0.10, 0.95, dot(qt_TexCoord0, vec2(0.40, 0.60))));
+    c += colorC.rgb * exp(-length((qt_TexCoord0 - 1.0) * size / size.y) * 2.4) * (0.060 + 0.030 * power);
     float dist = length((uv - origin) / size.y * vec2(0.75, 1.0));
     float low = qt_TexCoord0.y;
     float mist = noise(vec2(uv.x / 260.0 + time * 0.05, uv.y / 150.0 - time * 0.03));
@@ -49,7 +53,7 @@ void main() {
 
     float gain = 0.30 + 0.22 * power;
     c += colorA.rgb * drops(uv, 23.0, 330.0, 330.0, 1.0) * gain * 1.25;
-    c += mix(colorA.rgb, colorB.rgb, 0.55) * drops(uv + 91.0, 15.0, 230.0, 215.0, 7.0) * gain * 0.75;
+    c += colorC.rgb * drops(uv + 91.0, 15.0, 230.0, 215.0, 7.0) * gain * 0.70;
     c += colorB.rgb * drops(uv + 47.0, 10.0, 150.0, 130.0, 13.0) * gain * 0.60;
 
     vec2 v = qt_TexCoord0 - 0.5;
