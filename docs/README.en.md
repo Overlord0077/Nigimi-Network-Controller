@@ -6,7 +6,7 @@ Press the circle and the network and CPU go to your game. Quit the game and ever
 <p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.3 (test), GPL-3.0 licence, 5 languages, no ads"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.1/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.3, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.2/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.3, test version"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="../README.md">Русский</a></sub>
 </p>
 
@@ -42,7 +42,7 @@ Game FPS and monitor FPS side by side, 1% lows, ping, GPU, CPU and memory. It is
 
 ### Soundboard
 
-Press a key and everyone in voice chat hears the sound. One button sets it up: Nigimi installs a virtual microphone, and Discord and games set to the default microphone pick it up by themselves. Nigimi removes breathing, keyboard noise and hum from your voice and leaves the music alone. It also finds the sounds on your PC, up to 30 minutes and 200 MB each, and keeps those from game and program folders apart. Inside is a proper player: repeat, play in order, shuffle, sorting and a key for every sound. `Ctrl+Alt+S` opens a menu over the game. Many RP servers ban soundboards, so read the rules first.
+Press a key and everyone in voice chat hears the sound. One button sets it up: Nigimi installs a virtual microphone, and Discord and games set to the default microphone pick it up by themselves. Nigimi removes breathing, keyboard noise and hum from your voice and leaves the music alone. It finds the sounds on your PC, up to 30 minutes and 200 MB each, and you can simply drop your own file into the window, even during a game. Sounds from game and program folders are kept apart. Inside is a proper player: repeat, play in order, shuffle, sorting and a key for every sound. `Ctrl+Alt+S` opens a menu over the game. Many RP servers ban soundboards, so read the rules first.
 
 </td>
 <td width="58%"><img src="en/sounds.webp" alt="Soundboard"></td>
@@ -95,11 +95,11 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 |---|---|
 | **PC check-up** | A 144 Hz monitor running at 60, a single memory stick, an old driver, overheating, a full disk: Nigimi finds what holds games back and says where to start. |
 | **Before and after** | Nigimi switches the mode four times while you play and compares FPS, drops and ping. If it makes no difference, it says so. |
-| **Tweaks you can undo** | Only settings of Windows itself, honestly described. Each switch shows the real state, and the previous value is kept so one button brings it back. |
+| **Tweaks you can undo** | Only settings of Windows itself, honestly described. Each switch shows the real state, and the previous value is kept so one button brings it back. If someone else's "FPS pack" broke Windows, the Repair section puts it right. |
 | **Files** | Junk cleanup, a disk map with the biggest folders and files, and the size of every game. The map deletes only to the Recycle Bin and protects system files and games. |
 | **Tools** | Restart stuck audio or the video driver, reset the network, pick a power plan, and switch startup programs off and back on with one click. |
-| **DNS** | Compares six well-known servers and your current one, measured from your own computer. If sites stop opening after a change, the previous server comes back by itself. |
-| **Look** | Eight live backgrounds, from aurora to neon rain, and ten colour themes. They cost the GPU nothing while you play. |
+| **DNS** | Compares six well-known servers and your current one, measured from your own computer. If your provider blocks ordinary requests, it sets DNS with encryption (Windows 11). If sites stop opening after a change, the previous server comes back by itself. |
+| **Look** | Ten themes, each with its own background and four colours of its own, and eight live backgrounds, from aurora to neon rain. They cost the GPU nothing while you play. |
 | **Tray** | The icon by the clock changes colour: normal, game, limit, muted. In stealth mode there is no icon, and `Ctrl+Alt+N` opens the window. |
 
 <details>
@@ -111,15 +111,15 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 <p><img src="en/files.webp" alt="Disk map"></p>
 <p><img src="en/tweaks.webp" alt="Tweaks"></p>
 <p><img src="en/look.webp" alt="Live backgrounds and colours"></p>
-<p><img src="en/themes.webp" alt="Five colours with different backgrounds in one picture"></p>
+<p><img src="en/themes.webp" alt="Five themes with different backgrounds in one picture"></p>
 
 </details>
 
-<sub>Numbers in the pictures are sample data. Ten colour themes, eight live backgrounds, five languages: English, Русский, Deutsch, 中文, العربية.</sub>
+<sub>Numbers in the pictures are sample data, and the themes differ on purpose. Five languages: English, Русский, Deutsch, 中文, العربية.</sub>
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.1/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.2/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow. It finds new versions by itself and installs them when you press Update.
 
