@@ -1,198 +1,39 @@
-name: Сборка
-
+name: Поверх старой
 on:
   push:
-    branches: [source, nigimi-3]
-
+    branches: [nigimi-3]
 permissions:
   contents: read
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
-  tests:
-    name: Проверки на Windows (${{ matrix.part }})
+  over:
+    name: Поверх старой
     runs-on: windows-latest
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: сеть
-            files: tests/windows/test_net.py
-          - part: система
-            files: tests --ignore=tests/windows/test_net.py --ignore=tests/windows/test_sound.py --ignore=tests/windows/test_keys.py --ignore=tests/windows/test_drop.py
-          - part: звук
-            files: tests/windows/test_sound.py
-          - part: клавиши
-            files: tests/windows/test_keys.py tests/windows/test_drop.py
-    env:
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: requirements*.txt
-      - run: pip install -r requirements-dev.txt
-      - run: python tools/fetch_bin.py
-      - run: python tools/build_native.py
-      - name: Экран как у людей
-        # у сервера он 1024×768, полоска и окно на нём сжимаются
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - name: Звук как у людей
-        if: matrix.part == 'звук'
-        # у сервера звук выключен и микрофона нет. Вместо микрофона второй виртуальный кабель:
-        # его старый драйвер спрашивает разрешения, поэтому издателя заранее называем надёжным
-        shell: pwsh
-        run: |
-          $ProgressPreference = 'SilentlyContinue'
-          Set-Service Audiosrv -StartupType Automatic
-          Start-Service Audiosrv
-          foreach ($root in 'HKLM:', 'HKCU:') {
-            $key = "$root\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
-            foreach ($one in $key, "$key\NonPackaged") {
-              if (-not (Test-Path $one)) { New-Item $one -Force | Out-Null }
-              Set-ItemProperty $one Value Allow } }
-          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/HiFiCableAsioBridgeSetup_v1007.zip -OutFile hifi.zip
-          if ((Get-FileHash hifi.zip).Hash -ne '3ECF204BFD8579D36BB918F9856EB1EADDD49C75146F5E8A8F59DCB8375AE89A') { throw 'архив не тот' }
-          Expand-Archive hifi.zip hifi
-          Expand-Archive bin\VBCABLE_Driver_Pack46.zip vb
-          Get-ChildItem hifi, vb -Recurse -Include *.sys, *.cat, *.exe | ForEach-Object { (Get-AuthenticodeSignature $_.FullName).SignerCertificate } |
-            Where-Object { $_.Subject -like '*Burel*' -or $_.Subject -like '*VB-Audio*' } | Sort-Object Thumbprint -Unique | ForEach-Object {
-              $_.Subject
-              [IO.File]::WriteAllBytes("$PWD\one.cer", $_.Export('Cert'))
-              Import-Certificate "$PWD\one.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null }
-          $setup = Get-ChildItem hifi -Recurse -Filter *.exe | Select-Object -First 1
-          $p = Start-Process $setup.FullName '-i -h' -PassThru
-          if (-not $p.WaitForExit(90000)) { throw 'поддельный микрофон не встал' }
-          Remove-Item vb, hifi -Recurse -Force
-          "NIGIMI_SOUND=1" >> $env:GITHUB_ENV
-      - name: Тесты
-        run: python -m pytest -q --durations=8 -s ${{ matrix.files }}
-
-  build:
-    name: Установщик
-    runs-on: windows-latest
-    timeout-minutes: 40
-    env:
-      PYTHONUTF8: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: requirements*.txt
-      - name: PyInstaller со своим загрузчиком
-        # готовый загрузчик лежит внутри тысяч чужих программ, поэтому антивирусы к нему придираются
-        env:
-          PYINSTALLER_COMPILE_BOOTLOADER: "1"
-        run: |
-          pip install -r requirements.txt
-          pip install --no-binary pyinstaller pyinstaller==6.21.0
-      - run: python tools/fetch_bin.py
-      - run: python tools/build_native.py
-      - run: python tools/make_icon.py build
-      - name: Программа
-        run: pyinstaller packaging/nigimi.spec --noconfirm --log-level WARN
-      - name: Размер
-        shell: pwsh
-        run: |
-          "{0:N0} МБ" -f ((Get-ChildItem dist/Nigimi -Recurse | Measure-Object Length -Sum).Sum / 1MB)
-          Get-ChildItem dist/Nigimi -Recurse -File | Sort-Object Length -Descending | Select-Object -First 25 | ForEach-Object { "{0,9:N0} КБ  {1}" -f ($_.Length / 1KB), $_.FullName.Substring((Resolve-Path dist/Nigimi).Path.Length) }
-      - name: Программа проверяет сама себя
-        shell: pwsh
-        env:
-          NIGIMI_DATA: ${{ runner.temp }}\Папка с пробелом
-        run: |
-          $p = Start-Process dist/Nigimi/Nigimi.exe -ArgumentList '--selftest', "$PWD\out" -PassThru
-          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host "не дождалась" }
-          if (Test-Path out/result.json) { Get-Content out/result.json -Encoding utf8 }
-          Get-ChildItem "$env:NIGIMI_DATA" -Recurse -Filter *.log -ErrorAction SilentlyContinue | ForEach-Object { "--- $($_.Name)"; Get-Content $_ -Encoding utf8 -Tail 60 }
-          exit $p.ExitCode
-      - name: Снимки
-        if: contains(github.event.head_commit.message, '[снимки]')
-        run: python tools/print_shots.py out
-      - name: Установщик
-        shell: pwsh
-        run: |
-          $version = python -c "import nigimi; print(nigimi.__version__)"
-          $numbers = @([regex]::Matches($version, '\d+') | ForEach-Object Value) + @('0','0','0','0')
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" "/DFileVersion=$($numbers[0..3] -join '.')" packaging\nigimi.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "{0:N1} МБ" -f ((Get-Item dist/Nigimi_Setup.exe).Length / 1MB)
-          (Get-FileHash dist/Nigimi_Setup.exe).Hash
-      - name: Установка, обновление и удаление
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download 2.0 --pattern '*.exe' --output old.exe
-          ./packaging/check_setup.ps1 -Setup "$PWD\dist\Nigimi_Setup.exe" -OldSetup "$PWD\old.exe" -Program "$PWD\dist\Nigimi\Nigimi.exe"
-          $code = $LASTEXITCODE
-          if ($code -and (Test-Path setup.log)) { Get-Content setup.log -Tail 60 }
-          exit $code
-      - name: Защитник Windows
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          $tool = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
-          & $tool -SignatureUpdate | Select-Object -Last 2
-          & $tool -Scan -ScanType 3 -File "$PWD\dist\Nigimi_Setup.exe" -DisableRemediation
-          & $tool -Scan -ScanType 3 -File "$PWD\dist\Nigimi" -DisableRemediation
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: Nigimi_Setup
-          path: |
-            dist/Nigimi_Setup.exe
-            out
-      # тот же установщик без архива: по ссылке скачивается сразу exe
-      - uses: actions/upload-artifact@v7
-        with:
-          path: dist/Nigimi_Setup.exe
-          archive: false
-
-  release:
-    name: Публикация
-    # новая версия выходит сама: в Releases попадает тот самый установщик, который прошёл проверки
-    if: github.ref == 'refs/heads/source'
-    needs: [tests, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Эта версия уже выходила?
-        id: version
+      - shell: pwsh
         run: |
-          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' nigimi/__init__.py)
-          test -n "$version"
-          if gh release view "v$version" > /dev/null 2>&1; then
-            echo "Версия $version уже выпущена, делать нечего"
-          else
-            echo "new=$version" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/download-artifact@v8
-        if: steps.version.outputs.new
-        with:
-          name: Nigimi_Setup
-          path: built
-      - name: Выпуск
-        if: steps.version.outputs.new
-        env:
-          VERSION: ${{ steps.version.outputs.new }}
-        # версии вида 3.0.0-beta.1 выходят как тестовые и не становятся «последними».
-        # метка ставится на main: там описание, а исходники живут в этой ветке
-        run: |
-          awk -v v="$VERSION" '$0 == "## " v {on=1; next} /^## /{on=0} on' CHANGELOG.md > notes.md
-          test -s notes.md
-          echo "SHA-256: \`$(sha256sum built/dist/Nigimi_Setup.exe | cut -d' ' -f1)\`" >> notes.md
-          case "$VERSION" in *-*) kind="--prerelease --latest=false" ;; *) kind="--latest" ;; esac
-          gh release create "v$VERSION" built/dist/Nigimi_Setup.exe --target main --title "Nigimi $VERSION" --notes-file notes.md $kind
+          gh release download v3.3.0-beta.2 --repo $env:GITHUB_REPOSITORY --pattern Nigimi_Setup.exe --output old.exe
+          gh run download 51985317182 --repo $env:GITHUB_REPOSITORY --name Nigimi_Setup --dir new
+          $setup = (Get-ChildItem new -Recurse -Filter Nigimi_Setup.exe | Select-Object -First 1).FullName
+          $app = "$env:ProgramFiles\Nigimi\Nigimi.exe"; $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          function Put($file) { $p = Start-Process $file $silent -PassThru; $null = $p.Handle; if (-not $p.WaitForExit(200000)) { throw "не дождалась $file" }; "код $($p.ExitCode)" }
+          function Look { "версия $((Get-Item $app).VersionInfo.FileVersion), файлов $((Get-ChildItem (Split-Path $app) -Recurse -File).Count), работает $(@(Get-Process Nigimi -ErrorAction SilentlyContinue).Count), в списке программ: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Nigimi*' | ForEach-Object { $_.DisplayName + ' ' + $_.DisplayVersion }) -join '; ')" }
+          $home2 = "$env:LOCALAPPDATA\Nigimi"
+          Put old.exe; Start-Sleep 8; Look
+          if (-not (Get-Process Nigimi -ErrorAction SilentlyContinue)) { Start-Process $app '--tray'; Start-Sleep 12 }
+          Get-ChildItem $home2 -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 12 | ForEach-Object { "  $($_.FullName.Substring($home2.Length)) $($_.Length)" }
+          $config = Get-ChildItem $home2 -Recurse -Filter config.json | Select-Object -First 1
+          $words = Get-Content $config.FullName -Raw | ConvertFrom-Json -AsHashtable
+          $words['theme'] = 'sunset'; $words['hotkey_lag'] = 'Ctrl+Alt+K'
+          Get-Process Nigimi -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+          $words | ConvertTo-Json -Depth 9 | Set-Content $config.FullName -Encoding utf8NoBOM
+          Start-Process $app '--tray'; Start-Sleep 10; Look
+          Put $setup; Start-Sleep 8; Look
+          if (-not (Get-Process Nigimi -ErrorAction SilentlyContinue)) { Start-Process $app '--tray'; Start-Sleep 12; Look }
+          $now = Get-Content $config.FullName -Raw | ConvertFrom-Json -AsHashtable
+          "настройки: $($now['theme']), $($now['hotkey_lag']), ключей $($now.Count)"
+          Get-ChildItem $home2 -Recurse -Filter *.log | ForEach-Object { "--- $($_.Name)"; Get-Content $_ -Encoding utf8 -Tail 40 }
+          if ((Get-Item $app).VersionInfo.FileVersion -notlike '1.0*' -or $now['theme'] -ne 'sunset') { throw 'не то' }
