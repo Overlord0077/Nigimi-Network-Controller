@@ -3,16 +3,16 @@
 <p align="center"><b>One-click game mode for Windows.</b><br>
 Press the circle and the network and CPU go to your game. Quit the game and everything is back as it was.</p>
 
-<p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 3.3 (test), GPL-3.0 licence, 5 languages, no ads"></p>
+<p align="center"><img src="en/tags.svg" alt="Windows 10 and 11, version 1.0, GPL-3.0 licence, 5 languages, no ads"></p>
 
 <p align="center">
-<a href="https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.2/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 3.3, test version"></a><br>
+<a href="https://github.com/Overlord0077/Nigimi/releases/latest/download/Nigimi_Setup.exe"><img src="en/download.png" width="410" alt="Download Nigimi 1.0"></a><br>
 <sub>Windows 10 and 11, 64-bit · free · <a href="../README.md">Русский</a></sub>
 </p>
 
 <p align="center"><img src="en/panel.webp" width="860" alt="Nigimi dashboard during a game"></p>
 
-> Version 3.3 is a test version, now being tried on real computers. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi/issues/new).
+> The first full version, 1.0, is out. Version numbers started again, so the Update button in older versions does not see it: install the file once by hand, your settings and sounds stay. Found a bug? [Tell us about it](https://github.com/Overlord0077/Nigimi/issues/new).
 
 ## Highlights
 
@@ -26,6 +26,16 @@ Starts with your game or with one button. The CPU keeps a high clock, background
 
 </td>
 <td width="58%"><img src="en/game.webp" alt="Game mode"></td>
+</tr>
+<tr>
+<td width="42%" valign="middle">
+
+### Video recording
+
+Like OBS, only already set up. `Ctrl+Alt+F9` starts and stops recording right in the game, and the camera in the mini panel stays green while it records. It films the game, any program or the whole screen, and you choose from live pictures. Pick your own size, frame rate and quality, or use Proof mode for sharp but small clips for server admins. Turn on "Remember the last minutes" and `Ctrl+Alt+F10` saves what has already happened, from 1 to 20 minutes. The game, the desktop, Nigimi's music and your microphone each have their own slider. If a game comes out black, Nigimi tells you what to change.
+
+</td>
+<td width="58%"><img src="en/video.webp" alt="Recording a game"></td>
 </tr>
 <tr>
 <td width="42%" valign="middle">
@@ -99,6 +109,7 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 | **Files** | Junk cleanup, a disk map with the biggest folders and files, and the size of every game. The map deletes only to the Recycle Bin and protects system files and games. |
 | **Tools** | Restart stuck audio or the video driver, reset the network, pick a power plan, and switch startup programs off and back on with one click. |
 | **DNS** | Compares six well-known servers and your current one, measured from your own computer. If your provider blocks ordinary requests, it sets DNS with encryption (Windows 11). If sites stop opening after a change, the previous server comes back by itself. |
+| **Hotkeys** | Work on top of games, even when a game stops Windows from catching other programs' keys or you are running with Shift held down. Almost any key will do, and every one can be changed. |
 | **Look** | Ten themes, each with its own background and four colours of its own, and eight live backgrounds, from aurora to neon rain. They cost the GPU nothing while you play. |
 | **Tray** | The icon by the clock changes colour: normal, game, limit, muted. In stealth mode there is no icon, and `Ctrl+Alt+N` opens the window. |
 
@@ -119,7 +130,7 @@ See who is downloading right now. Cut any program off the internet, or cap its d
 
 ## Install
 
-1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/download/v3.3.0-beta.2/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
+1. Download [`Nigimi_Setup.exe`](https://github.com/Overlord0077/Nigimi/releases/latest/download/Nigimi_Setup.exe) and run it. Python and everything else is inside. Older versions are removed for you.
 2. If Windows shows a blue "Windows protected your PC" window, click "More info", then "Run anyway". It greets every program without a paid signature this way. If Smart App Control is on in Windows 11, unsigned programs may be blocked completely.
 3. Nigimi opens and then lives in the tray, next to the clock. If you do not see the icon, it is behind the `^` arrow. It finds new versions by itself and installs them when you press Update.
 
@@ -130,10 +141,10 @@ When you uninstall Nigimi, it offers to put back every Windows setting it change
 ## What it does not do
 
 - **No "zero ping" promises.** Data still has to travel to the server. Nigimi removes spikes caused by other programs filling your connection.
-- **It stays out of the game.** It does not read game memory, change the game's own files or hook the picture. Profiles only edit the graphics settings file, the same one the game's menu writes. While a game runs, Nigimi does not open its folder.
+- **It stays out of the game.** It does not read game memory, change the game's own files or hook the picture. Profiles only edit the graphics settings file, the same one the game's menu writes. Windows itself does the filming. While a game runs, Nigimi does not open its folder.
 - **No "+50 FPS" promises.** Graphics settings and free memory help the most, so there is a measurement next to them.
 - **It does not turn off Windows security** or disable dozens of services for "+200 FPS".
-- **It collects no data.** It goes online for new versions on GitHub, for ping and for the DNS test.
+- **It collects no data.** It goes online for new versions on GitHub, for ping and for the DNS test. Your videos stay in your own folder.
 
 <details>
 <summary><b>Anti-cheats and the speed limit</b></summary>
@@ -153,12 +164,13 @@ Speed limits need the [WinDivert](https://github.com/basil00/WinDivert) driver. 
 | Speed limits | WinDivert and our own packet queue in a separate process |
 | Speed per program | Windows kernel events (ETW), no driver |
 | Frames in the game | [PresentMon](https://github.com/GameTechDev/PresentMon) |
+| Video recording | A small C++ program of our own: Windows.Graphics.Capture and Desktop Duplication, compressed by the graphics card through Media Foundation. Nothing is injected into the game |
 | Soundboard | The [VB-CABLE](https://www.vb-cable.com) virtual microphone by VB-Audio, donationware. It is installed only when you press Set up |
-| Clean voice | A small C program of our own and [RNNoise](https://github.com/xiph/rnnoise). Everything runs on your PC, your voice is not recorded or sent anywhere |
+| Clean voice | A small C program of our own and [RNNoise](https://github.com/xiph/rnnoise). Everything runs on your PC and nothing is sent anywhere. Your voice gets into a video only when you record one |
 | Updates | The installer from GitHub, checked by SHA-256 |
 | Interface | Python 3.13, Qt Quick and custom shaders |
 
-GitHub tests every build on real Windows: limits on live downloads, the soundboard with real audio, tweaks and their undo, installing over the old version and uninstalling without leftovers. Results are in [Actions](https://github.com/Overlord0077/Nigimi/actions).
+GitHub tests every build on real Windows: limits on live downloads, the soundboard with real audio, filming a stand-in game, tweaks and their undo, installing over the old version and uninstalling without leftovers. Results are in [Actions](https://github.com/Overlord0077/Nigimi/actions).
 
 </details>
 
