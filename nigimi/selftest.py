@@ -17,11 +17,12 @@ from . import __version__
 from .core import paths
 from .system import winapi
 
-PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "sounds:list", "sounds:setup", "profiles", "pc:parts", "check",
+PAGES = ("dashboard", "game:mode", "game:lag", "game:lists", "sounds:list", "sounds:setup",
+         "video:film", "video:list", "video:setup", "profiles", "pc:parts", "check",
          "check:memory", "network:programs", "network:link", "network:dns", "tweaks", "files:clean", "files:disk",
          "files:games", "tools:tools", "tools:startup", "rollback", "settings:main", "settings:look",
          "settings:mini", "settings:keys")
-SLOW = ("game", "sounds", "network", "files", "tools", "profiles", "check:memory")  # этим нужно время собрать данные
+SLOW = ("game", "sounds", "video", "network", "files", "tools", "profiles", "check:memory")  # этим нужно время собрать данные
 
 
 class Report:
@@ -101,6 +102,15 @@ def _bench() -> str:
     return "запускается"
 
 
+def _camera() -> dict:
+    """Камера попала в сборку и знает, чем здесь сжимать видео."""
+    from .video import camera
+
+    found = camera.about()
+    _need(found.get("windows") == "1" and "card" in found, f"камера ответила: {found}")
+    return found
+
+
 def run(folder: str) -> int:
     from PySide6.QtCore import QEventLoop, QTimer
     from PySide6.QtWidgets import QSystemTrayIcon
@@ -115,6 +125,7 @@ def run(folder: str) -> int:
     report.check("trust", _trust)
     report.check("voice", _voice)
     report.check("bench", _bench)
+    report.check("camera", _camera)
 
     started = time.monotonic()
     program = app.Program(["--selftest"])

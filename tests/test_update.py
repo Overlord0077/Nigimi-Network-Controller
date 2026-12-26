@@ -135,10 +135,11 @@ def item(tag, prerelease=True, **more):
 
 
 @pytest.mark.parametrize("current, wanted", [
-    ("3.1.0-beta.3", "3.2.0"), ("3.0.0", "3.2.0"), ("3.2.0", ""), ("3.2.0-beta.9", "3.2.0"), ("3.3.0-beta.1", "")])
+    ("1.1-beta.3", "1.2"), ("1.0", "1.2"), ("1.0.1", "1.2"), ("1.2", ""), ("1.2-beta.9", "1.2"), ("1.3-beta.1", "")])
 def test_newest_is_chosen(monkeypatch, tmp_path, current, wanted):
-    items = [item("v3.2.0-beta.10"), item("v3.2.0", False), item("v3.2.0-beta.2"), item("v4.0.0", False, draft=True),
-             item("2.0", False), item("заметки")]
+    """2.0 и 3.3.0-beta.2 вышли до 1.0: число у них больше, но это старые сборки."""
+    items = [item("v1.2-beta.10"), item("v1.2", False), item("v1.2-beta.2"), item("v4.0", False, draft=True),
+             item("v3.3.0-beta.2"), item("v3.0.0-beta.1"), item("2.0", False), item("заметки")]
     file = tmp_path / "releases.json"
     file.write_text(json.dumps(items), encoding="utf-8")
     monkeypatch.setattr(update, "RELEASES", file.as_uri())
@@ -170,7 +171,7 @@ class Site(http.server.BaseHTTPRequestHandler):
             return self.answer(403)
         site = f"http://127.0.0.1:{self.server.server_port}"
         entries = "".join(ENTRY.format(home=self.home, tag=tag, site=site, digest=mark * 64)
-                          for tag, mark in (("v3.2.0-beta.1", "a"), ("v3.1.0", "b"), ("2.0", "c")))
+                          for tag, mark in (("v1.2-beta.1", "a"), ("v1.1", "b"), ("v3.3.0-beta.2", "c"), ("2.0", "d")))
         self.answer(200, f'<feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'.encode())
 
     def do_HEAD(self):
@@ -195,17 +196,17 @@ def site(monkeypatch):
 
 
 def test_feed_helps_when_the_list_is_refused(site):
-    found = update.newest("3.1.0-beta.3")
-    assert (found.version, found.size, found.digest, found.test) == ("3.2.0-beta.1", 12345, "a" * 64, True)
-    assert found.page.endswith("/releases/tag/v3.2.0-beta.1")
-    assert found.url.endswith("/releases/download/v3.2.0-beta.1/Nigimi_Setup.exe")
+    found = update.newest("1.1-beta.3")
+    assert (found.version, found.size, found.digest, found.test) == ("1.2-beta.1", 12345, "a" * 64, True)
+    assert found.page.endswith("/releases/tag/v1.2-beta.1")
+    assert found.url.endswith("/releases/download/v1.2-beta.1/Nigimi_Setup.exe")
     assert [step[0] for step in site.seen] == ["GET", "GET", "HEAD", "HEAD"]
-    assert update.newest("3.0.0").version == "3.1.0" and update.newest("3.1.0").version == ""
+    assert update.newest("1.0").version == "1.1" and update.newest("1.1").version == ""
 
 
 def test_foreign_repo_under_our_name_is_ignored(site):
     site.home = 1
-    assert update.newest("3.0.0-beta.1") == update.Release()
+    assert update.newest("1.0-beta.1") == update.Release()
 
 
 def test_sites_are_still_checked():
@@ -216,9 +217,9 @@ def test_sites_are_still_checked():
 
 def test_stable_users_are_not_offered_test_versions(monkeypatch, tmp_path):
     file = tmp_path / "releases.json"
-    file.write_text(json.dumps([item("v3.3.0-beta.1")]), encoding="utf-8")
+    file.write_text(json.dumps([item("v1.3-beta.1")]), encoding="utf-8")
     monkeypatch.setattr(update, "RELEASES", file.as_uri())
-    assert update.newest("3.2.0").version == "" and update.newest("3.2.0-beta.1").version == "3.3.0-beta.1"
+    assert update.newest("1.2").version == "" and update.newest("1.2-beta.1").version == "1.3-beta.1"
 
 
 def test_digest_comes_from_notes_when_github_has_none():

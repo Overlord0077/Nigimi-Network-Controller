@@ -61,6 +61,20 @@ def test_processor_protection_is_broken_only_as_a_pair(reg):
     assert not reg
 
 
+def test_fullscreen_optimizations_come_back(reg):
+    """Сборка «для FPS» пишет не все строки, а у чистой Windows часть из них уже есть и равна нулю."""
+    mode, honor, old, compatible = tweaks.BY_KEY["fix_fullscreen"].values
+    box, tweak = tweaks.TweakBox(Journal()), tweaks.BY_KEY["fix_fullscreen"]
+    reg.update({spot(mode): (0, 4), spot(honor): (0, 4)})
+    assert tweak.state() == tweaks.ON
+    reg.update({spot(mode): (2, 4), spot(old): (2, 4), spot(compatible): (1, 4)})
+    before = dict(reg)
+    assert tweak.state() == tweaks.OFF
+    assert box.set("fix_fullscreen", True) == tweaks.ON
+    assert reg == {spot(mode): (0, 4), spot(honor): (0, 4), spot(compatible): (0, 4)}
+    assert box.set("fix_fullscreen", False) == tweaks.OFF and reg == before
+
+
 def test_timer_is_read_and_returned_through_the_loader(reg, monkeypatch):
     root = tweaks.Clock.ROOT + r"\{1}\Elements"
     codes = {name: code for code, name in tweaks.Clock.NAMES.items()}

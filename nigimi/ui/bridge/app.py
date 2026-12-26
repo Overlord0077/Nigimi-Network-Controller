@@ -15,7 +15,8 @@ from ...system import autostart, hotkeys, update, winapi
 from .base import Jobs
 
 LOG = log.get("app")
-PAGES = ("dashboard", "game", "sounds", "profiles", "pc", "check", "network", "tweaks", "files", "tools", "rollback", "settings")
+PAGES = ("dashboard", "game", "sounds", "video", "profiles", "pc", "check", "network", "tweaks", "files", "tools", "rollback",
+         "settings")
 
 
 def _tab(page: str, notify: Signal) -> Property:
@@ -48,7 +49,7 @@ class App(QObject):
         self._key_errors: dict[str, str] = {}
         self._page = "dashboard"
         self._tabs = {"settings": "main", "game": "mode", "network": "programs", "tools": "tools", "files": "clean", "check": "check",
-                      "sounds": "list", "pc": "parts", "tweaks": "all"}
+                      "sounds": "list", "video": "film", "pc": "parts", "tweaks": "all"}
         self._update = update.Release()
         self._step, self._part = "", 0  # что сейчас с обновлением: "", "load", "install"
         self._state = ("idle", "", "")
@@ -247,6 +248,7 @@ class App(QObject):
     filesTab = _tab("files", pageChanged)
     checkTab = _tab("check", pageChanged)
     soundsTab = _tab("sounds", pageChanged)
+    videoTab = _tab("video", pageChanged)
     pcTab = _tab("pc", pageChanged)
     tweaksTab = _tab("tweaks", pageChanged)
     version = Property(str, lambda self: __version__, constant=True)

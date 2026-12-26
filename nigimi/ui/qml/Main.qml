@@ -18,6 +18,7 @@ Window {
         { key: "dashboard", icon: "layout-dashboard" },
         { key: "game", icon: "zap" },
         { key: "sounds", icon: "music" },
+        { key: "video", icon: "video" },
         { key: "profiles", icon: "gamepad-2" },
         { key: "pc", icon: "gauge" },
         { key: "check", icon: "stethoscope" },
@@ -30,7 +31,7 @@ Window {
     ]
     readonly property var sources: ({
         "dashboard": "pages/Dashboard.qml", "game": "pages/GamePage.qml", "sounds": "pages/SoundsPage.qml", "profiles": "pages/ProfilesPage.qml",
-        "pc": "pages/PcPage.qml", "check": "pages/CheckPage.qml", "network": "pages/NetPage.qml", "tweaks": "pages/TweaksPage.qml",
+        "video": "pages/VideoPage.qml", "pc": "pages/PcPage.qml", "check": "pages/CheckPage.qml", "network": "pages/NetPage.qml", "tweaks": "pages/TweaksPage.qml",
         "files": "pages/FilesPage.qml", "tools": "pages/ToolsPage.qml",
         "rollback": "pages/RollbackPage.qml", "settings": "pages/SettingsPage.qml"
     })
@@ -148,6 +149,7 @@ Window {
                     text: Tr.s["nav_" + modelData.key]
                     current: App.page === modelData.key
                     badge: modelData.key === "network" ? Net.ruleCount : (modelData.key === "rollback" ? Journal.activeCount : 0)
+                    lamp: modelData.key === "video" && Video.state === "film"
                     onClicked: App.page = modelData.key
                 }
             }

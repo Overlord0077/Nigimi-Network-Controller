@@ -7,6 +7,7 @@ FocusScope {
     property string text: ""
     property bool current: false
     property int badge: 0
+    property bool lamp: false  // зелёный огонёк: идёт съёмка
     signal clicked()
     height: 44
     activeFocusOnTab: true
@@ -64,5 +65,6 @@ FocusScope {
         color: Theme.alpha(Theme.spark, 0.18)
         Label { id: number; anchors.centerIn: parent; text: root.badge; font.pixelSize: 11; strong: true; color: Theme.spark }
     }
+    Rectangle { visible: root.lamp; anchors { right: parent.right; rightMargin: 17; verticalCenter: parent.verticalCenter } width: 9; height: 9; radius: 5; color: Theme.ok }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.clicked() }
 }

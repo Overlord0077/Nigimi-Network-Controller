@@ -2,7 +2,7 @@
 
 import pytest
 
-from nigimi.system.hotkeys import ANY, KEYS, MODS, from_event, parse
+from nigimi.system.hotkeys import ANY, KEYS, MODS, REPEAT, Chords, from_event, parse
 
 CTRL, ALT, SHIFT, WIN, PAD = 0x04000000, 0x08000000, 0x02000000, 0x10000000, 0x20000000
 
@@ -62,3 +62,63 @@ def test_every_key_goes_with_every_modifier():
 def test_bad_text(text):
     with pytest.raises(ValueError):
         parse(text)
+
+
+CODES = {"Ctrl": 0x11, "RightCtrl": 0xA3, "Alt": 0x12, "Shift": 0x10, "Win": 0x5B, "S": 0x53, "F9": 0x78, "1": 0x31}
+
+
+class Board:
+    """Клавиатура: помнит время и рассказывает, что сработало."""
+
+    def __init__(self, **wanted):
+        self.chords, self.now = Chords(), 100.0
+        self.chords.wanted = {parse(text, ANY): name for name, text in wanted.items()}
+
+    def down(self, *names, held=0, loose=False):
+        fired = []
+        for name in names:
+            self.now += 0.05
+            if done := self.chords.key(CODES[name], False, self.now, held, loose):
+                fired.append(done)
+        return fired
+
+    def up(self, *names):
+        for name in names:
+            self.now += 0.05
+            assert not self.chords.key(CODES[name], True, self.now)
+
+
+def test_chord_is_heard_in_the_keyboard_itself():
+    board = Board(menu="Ctrl+Alt+S", film="F9")
+    assert board.down("Ctrl", "Alt", "S") == ["menu"]
+    assert board.down("S", "S") == []  # клавишу держат, она повторяется
+    board.up("S")
+    assert board.down("S") == ["menu"]
+    board.up("S", "Alt", "Ctrl")
+    assert board.down("S") == [] and board.down("F9") == ["film"]
+
+
+def test_only_the_game_forgives_a_held_shift():
+    board = Board(film="F9", other="Shift+F9", menu="Ctrl+Alt+S")
+    assert board.down("Ctrl", "F9") == []  # в обычной программе у Ctrl+F9 свой смысл
+    board.up("F9")
+    assert board.down("F9", loose=True) == ["film"]
+    board.up("F9")
+    assert board.down("Shift", "F9", loose=True) == ["other"]  # из подходящих берём самое точное
+    board.up("F9", "Ctrl", "Shift")
+    assert board.down("Shift", "Ctrl", "S", loose=True) == []  # без Alt это не наше
+    board.up("S")
+    assert board.down("Alt", "S", loose=True) == ["menu"]
+
+
+def test_lost_release_does_not_break_the_key():
+    """Отпускание могло достаться экрану блокировки: через секунду клавиша снова работает, а Ctrl не залипает."""
+    board = Board(film="F9", other="Ctrl+F9")
+    assert board.down("Ctrl", "F9") == ["other"]
+    board.now += REPEAT * 3
+    assert board.down("F9") == ["film"]
+
+
+def test_windows_knows_better_what_is_held():
+    """Ctrl нажали, пока клавиатуру слышал только защищённый экран: верим самой Windows."""
+    assert Board(other="Ctrl+F9").down("F9", held=MODS["ctrl"]) == ["other"]

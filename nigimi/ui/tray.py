@@ -30,9 +30,9 @@ def state_icon(tone: str, active: bool) -> QIcon:
 
 
 class Tray(QObject):
-    def __init__(self, app, game, net, on_open, on_tune, theme: str, parent: QObject | None = None) -> None:
+    def __init__(self, app, game, net, video, on_open, on_tune, theme: str, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self._app, self._game, self._net = app, game, net
+        self._app, self._game, self._net, self._video = app, game, net, video
         self._icons: dict[str, QIcon] = {}
         self._tray = QSystemTrayIcon(self)
         self._menu = QMenu()
@@ -42,6 +42,7 @@ class Tray(QObject):
         self._actions: dict[str, QAction] = {}
         self._pictures: dict[str, str] = {}
         for key, icon, job in (("tray_open", "app-window", on_open), ("tray_game", "zap", game.toggle),
+                               ("tray_film", "video", video.toggle),
                                ("tray_mini", "picture-in-picture-2", app.toggleMini),
                                ("tray_look", "sliders-horizontal", on_tune),
                                ("tray_free", "shield-off", net.clearAll), ("", "", None),
@@ -58,6 +59,7 @@ class Tray(QObject):
                                                        QSystemTrayIcon.ActivationReason.DoubleClick) else None)
         app.changed.connect(self.refresh)
         net.changed.connect(self.refresh)
+        video.changed.connect(self.refresh)
         self.paint(theme)
 
     def paint(self, theme: str) -> None:
@@ -77,6 +79,7 @@ class Tray(QObject):
         for key, action in self._actions.items():
             action.setText(tr(key))
         self._actions["tray_game"].setText(tr("tray_game_off") if self._game.active else tr("tray_game"))
+        self._actions["tray_film"].setText(tr("tray_film_stop" if self._video.state == "film" else "tray_film"))
         self._actions["tray_free"].setEnabled(self._net.ruleCount > 0)
 
     def pop(self) -> None:

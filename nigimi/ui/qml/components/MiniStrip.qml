@@ -7,6 +7,7 @@ Item {
     property real zoom: 1
     property real back: 0.6
     property bool hot: false  // мышь над панелью: её можно взять
+    property alias cam: cam
     readonly property color lamp: Game.active ? Theme.ok : Theme.accent
     implicitWidth: flow.implicitWidth + 24 * zoom
     implicitHeight: flow.implicitHeight + (column ? 16 : 10) * zoom
@@ -42,5 +43,6 @@ Item {
             model: Settings.stripItems
             MiniCell { required property string modelData; key: modelData; data_: numbers; zoom: root.zoom }
         }
+        MiniCam { id: cam; zoom: root.zoom }
     }
 }

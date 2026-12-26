@@ -1,13 +1,16 @@
 """Горячие клавиши на настоящей Windows: нажатия идут через саму систему, как с клавиатуры."""
 
 import ctypes
+import subprocess
 import sys
 import time
+from ctypes import wintypes as w
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 from test_sound import Desk, click, field_of
 
 from nigimi.sound import keys as radio
@@ -51,6 +54,61 @@ def test_every_key_fires(report):
     keys.close()
     report(f"сочетаний {len(wanted)}, Windows не отдала: {errors}, не сработали: {silent}")
     assert not silent and not errors
+
+
+@pytest.fixture()
+def deaf():
+    """Окно впереди, при котором Windows чужих сочетаний не разбирает."""
+    child = subprocess.Popen([sys.executable, str(HERE / "fake_deaf.py")], stdout=subprocess.PIPE, text=True)
+    window = int(child.stdout.readline())
+    for _ in range(20):
+        tools.press(0x12)  # после этого Windows разрешает вывести окно вперёд
+        winapi.user32.SetForegroundWindow(w.HWND(window))
+        time.sleep(0.2)
+        if winapi.user32.GetForegroundWindow() == window:
+            break
+    yield window
+    child.kill()
+    child.wait()
+
+
+def windows_hears(mods, code, *scans):
+    """Доходит ли сочетание обычным путём, через RegisterHotKey."""
+    user32, message = winapi.user32, w.MSG()
+    assert user32.RegisterHotKey(None, 1, mods | 0x4000, code)
+    strike(*scans)
+    time.sleep(0.2)
+    heard = user32.PeekMessageW(ctypes.byref(message), None, hotkeys.WM_HOTKEY, hotkeys.WM_HOTKEY, 1)
+    user32.UnregisterHotKey(None, 1)
+    return bool(heard)
+
+
+def test_game_does_not_swallow_keys(deaf, report):
+    """Игра запретила Windows разбирать сочетания, а наши всё равно срабатывают, и ровно один раз."""
+    winapi.user32.GetForegroundWindow.restype = ctypes.c_void_p
+    assert winapi.user32.GetForegroundWindow() == deaf
+    ctrl, alt, shift, film, f9 = SCANS["Ctrl"], SCANS["Alt"], SCANS["Shift"], 0x2F, 0x43
+    usual = windows_hears(hotkeys.MODS["ctrl"] | hotkeys.MODS["alt"], 0x56, ctrl, alt, film)
+    fired, playing = [], [True]
+    keys = hotkeys.Hotkeys(fired.append, lambda: playing[0])
+    errors = keys.set({"film": "Ctrl+Alt+V", "strip": "F9", "again": "F9"})
+
+    def after(*scans):
+        fired.clear()
+        strike(*scans)
+        time.sleep(0.2)
+        return list(fired)
+
+    seen = {"сочетание": after(ctrl, alt, film), "ещё раз": after(ctrl, alt, film), "одна клавиша": after(f9),
+            "бежит с Shift": after(shift, f9), "крадётся с Ctrl": after(ctrl, f9)}
+    playing[0] = False
+    seen["Shift, но не в игре"] = after(shift, f9)
+    keys.close()
+    report(f"обычный способ здесь слышит: {usual}, наш: {seen}, ошибки: {errors}")
+    assert not usual, "окно не мешает сочетаниям, проверка ничего не доказывает"
+    assert seen == {"сочетание": ["film"], "ещё раз": ["film"], "одна клавиша": ["strip"], "бежит с Shift": ["strip"],
+                    "крадётся с Ctrl": ["strip"], "Shift, но не в игре": []}
+    assert errors == {"again": "twice"}
 
 
 @pytest.fixture()

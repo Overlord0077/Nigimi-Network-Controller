@@ -96,6 +96,7 @@ UNTOUCHABLE = {
     "svchost.exe", "dwm.exe", "audiodg.exe", "fontdrvhost.exe", "explorer.exe", "msmpeng.exe", "nigimi.exe",
     "sihost.exe", "ctfmon.exe", "conhost.exe", "runtimebroker.exe", "taskhostw.exe", "memory compression",
     "python.exe", "pythonw.exe", "lsaiso.exe", "securityhealthservice.exe", "nissrv.exe", "spoolsv.exe",
+    "nigimi_cam.exe", "nigimi_voice.exe",
 }
 
 

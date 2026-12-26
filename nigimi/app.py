@@ -18,12 +18,12 @@ UI = Path(__file__).resolve().parent / "ui"
 APP_ID = "Overlord0077.Nigimi"
 SMALLEST = 1120, 660  # меньше окно не бывает, так же в Main.qml
 HOTKEYS = {"show": "hotkey_show", "game": "hotkey_game", "free": "hotkey_free", "strip": "hotkey_strip",
-           "lag": "hotkey_lag"}
+           "lag": "hotkey_lag", "film": "hotkey_film", "film_keep": "hotkey_film_keep"}
 SOUND_KEYS = {"sound_menu": "hotkey_sound_menu", "sound_stop": "hotkey_sound_stop", "sound_up": "hotkey_sound_up",
               "sound_down": "hotkey_sound_down"}  # эти работают, только пока включён саундпад
 # эти настройки меняют мини-панель поверх экрана
 LOOKS = {"mini_visible", "mini_when", "mini_look", "strip_auto", "strip_spot", "strip_spots", "strip_items", "strip_fps",
-         "strip_scale", "strip_back"}
+         "strip_scale", "strip_back", "strip_cam"}
 
 
 def run(args: list[str]) -> int:
@@ -67,7 +67,7 @@ class Program:
         from .core.journal import Journal
         from .ui import mark, palette
         from .ui.bridge import (app, base, check, files, game, lag, link, mic, net, overlay, profiles, rating, settings, sounds,
-                                startup, stats, system)
+                                startup, stats, system, video)
         from .ui.tray import Tray
 
         QApplication.setAttribute(Qt.ApplicationAttribute.AA_DontCreateNativeWidgetSiblings)
@@ -110,13 +110,14 @@ class Program:
         self.startup = startup.Startup(self.jobs, self.journal)
         self.mic = mic.Mic(self.config, self.jobs, self.journal)
         self.sounds = sounds.Sounds(self.config, self.jobs, self.mic, self.game)
+        self.video = video.Video(self.config, self.settings, self.jobs, self.game, self.stats, self.sounds)
         self.rating = rating.Rating(self.jobs, self.game, self.stats, self.lag)
         self.names = {"Settings": self.settings, "Lang": self.lang, "App": self.app, "Stats": self.stats,
                       "Net": self.net, "Game": self.game, "Tweaks": self.tweaks, "Cleanup": self.cleanup,
                       "Tools": self.tools, "Dns": self.dns, "Journal": self.rollback, "Lag": self.lag,
                       "Link": self.link, "Overlay": self.overlay, "Profiles": self.profiles, "Check": self.check,
                       "Files": self.files, "Startup": self.startup, "Mic": self.mic, "Sounds": self.sounds,
-                      "Rating": self.rating, "Palettes": palette.every()}
+                      "Video": self.video, "Rating": self.rating, "Palettes": palette.every()}
         self.engine = None
         self.window = None
         self.mini = None
@@ -126,12 +127,12 @@ class Program:
         self.bells = None
         self.drops = None
         self._closing = False
-        self.tray = Tray(self.app, self.game, self.net, self.show, self._tune_mini, self.config["theme"])
+        self.tray = Tray(self.app, self.game, self.net, self.video, self.show, self._tune_mini, self.config["theme"])
         self._connect()
 
     def _connect(self) -> None:
         for source in (self.net, self.game, self.tweaks, self.cleanup, self.tools, self.dns, self.rollback, self.lag,
-                       self.link, self.profiles, self.check, self.files, self.startup, self.mic, self.sounds, self.rating):
+                       self.link, self.profiles, self.check, self.files, self.startup, self.mic, self.sounds, self.video, self.rating):
             source.toast.connect(self.app.toast)
         self.app.toast.connect(self._to_tray)
         self.app.hideWanted.connect(self.hide)
@@ -141,6 +142,7 @@ class Program:
         self.overlay.changed.connect(self._look)
         self.lag.say.connect(self._hud)
         self.sounds.say.connect(self._hud)
+        self.video.say.connect(self._hud)
         self.sounds.keysChanged.connect(self._set_keys)
         self.sounds.menuChanged.connect(self._show_menu)
         self.app.keysPaused.connect(self._pause_keys)
@@ -187,12 +189,13 @@ class Program:
         self.jobs.run(self.game.mode.recover, self._recovered)
         self.game.start()
         self.mic.start()
+        self.video.start_up()
         if winapi.WINDOWS:
             from .system import autostart, hotkeys, single
 
             self.bells = single.Doorbell({single.SHOW: lambda: self.jobs.ui(self.show),
                                           single.QUIT: lambda: self.jobs.ui(self.quit)})
-            self.hotkeys = hotkeys.Hotkeys(lambda name: self.jobs.ui(lambda: self._key(name)))
+            self.hotkeys = hotkeys.Hotkeys(lambda name: self.jobs.ui(lambda: self._key(name)), lambda: self.overlay.playing)
             self._set_keys()
             self.jobs.run(autostart.enabled, lambda on: self.settings.change("autostart", on))
         self.app.auto_update(self.config["check_updates"])
@@ -210,12 +213,14 @@ class Program:
             return
         from PySide6.QtQml import QQmlApplicationEngine
 
-        from .ui import icons, mark
+        from .ui import frames, icons, mark
 
         self.engine = QQmlApplicationEngine()
         self.engine.addImageProvider("ic", icons.LineIcons())
         self.engine.addImageProvider("exe", icons.AppIcons())
         self.engine.addImageProvider("mark", mark.MarkImages())
+        self.engine.addImageProvider("shot", frames.Shots(self.video.album))
+        self.engine.addImageProvider("film", frames.FilmShots())
         self.engine.warnings.connect(lambda items: [LOG.warning("QML: %s", item.toString()) for item in items])
         for name, value in self.names.items():
             self.engine.rootContext().setContextProperty(name, value)
@@ -364,7 +369,7 @@ class Program:
             self.tray.refresh()
             self.dns.relabel()
             self.rollback.relabel()
-            for part in (self.lag, self.link, self.profiles, self.check, self.files, self.mic, self.rating):
+            for part in (self.lag, self.link, self.profiles, self.check, self.files, self.mic, self.video, self.rating):
                 part.relabel()
             self._set_keys()
         elif key == "theme":
@@ -410,6 +415,10 @@ class Program:
             self._move_mini()
         elif name == "lag":
             self.lag.ask()
+        elif name == "film":
+            self.video.toggle()
+        elif name == "film_keep":
+            self.video.save()
         else:
             self.sounds.pressed(name)
 
@@ -440,9 +449,8 @@ class Program:
             self.qt.removeNativeEventFilter(self.drops)
         self.tray.show(False)
         for job in (self.hotkeys and self.hotkeys.close, self.overlay.close, self.lag.close, self.link.close,
-                    self.check.stop, self.rating.stop, self.files.close, self.sounds.close, self.mic.close, self.game.close,
-                    self.net.close, self.stats.close,
-                    self.jobs.close, self.bells and self.bells.close):
+                    self.check.stop, self.rating.stop, self.files.close, self.video.close, self.sounds.close,
+                    self.mic.close, self.game.close, self.net.close, self.stats.close, self.jobs.close, self.bells and self.bells.close):
             if job:
                 try:
                     job()

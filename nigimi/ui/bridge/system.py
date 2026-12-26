@@ -117,6 +117,8 @@ class Tweaks(QObject):
     todoCount = Property(int, lambda self: sum(row["recommended"] and row["mode"] != "on"
                                                for row in self._items.rows()), notify=changed)
     hasRepairs = Property(bool, lambda self: any(row["group"] == tweaks.REPAIR for row in self._items.rows()), notify=changed)
+    # чужая сборка выключила оптимизацию полного экрана: такие игры выходят на видео чёрными
+    oldScreen = Property(bool, lambda self: (self._items.find("fix_fullscreen") or {}).get("mode", "on") != "on", notify=changed)
 
 
 class Cleanup(QObject):

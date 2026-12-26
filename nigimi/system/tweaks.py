@@ -288,6 +288,7 @@ def _sleeps() -> bool:
 
 CDM = r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager"
 ADVANCED = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+GAMES = r"System\GameConfigStore"
 DELIVERY = r"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization"
 BITS = r"SOFTWARE\Policies\Microsoft\Windows\BITS"
 MEMORY = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"
@@ -302,7 +303,7 @@ TWEAKS: tuple[Tweak, ...] = (
         Value("HKCU", r"Software\Microsoft\GameBar", "AllowAutoGameMode", 1, 0, missing=1),
     ), recommended=True),
     Tweak("game_dvr", "games", "video-off", (
-        Value("HKCU", r"System\GameConfigStore", "GameDVR_Enabled", 0, 1, missing=1),
+        Value("HKCU", GAMES, "GameDVR_Enabled", 0, 1, missing=1),
         Value("HKCU", r"Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", 0, 1, missing=1),
     ), recommended=True),
     Tweak("hags", "games", "gpu", (
@@ -391,6 +392,13 @@ TWEAKS: tuple[Tweak, ...] = (
     Services("fix_services", REPAIR, "server", tuple(
         Value("HKLM", rf"SYSTEM\CurrentControlSet\Services\{name}", "Start", start, 4) for name, start in USUAL.items()
     ), reboot=True),
+    # без неё игра забирает экран целиком: Alt+Tab долгий, а на Windows 11 24H2 и новее её нельзя снять на видео
+    Repair("fix_fullscreen", REPAIR, "maximize", (
+        Value("HKCU", GAMES, "GameDVR_FSEBehaviorMode", 0, 2),
+        Value("HKCU", GAMES, "GameDVR_HonorUserFSEBehaviorMode", 0, 1),
+        Value("HKCU", GAMES, "GameDVR_FSEBehavior", None, 2),
+        Value("HKCU", GAMES, "GameDVR_DXGIHonorFSEWindowsCompatible", 0, 1),
+    ), recommended=True),
     Repair("fix_close", REPAIR, "app-window", (
         Value("HKCU", r"Control Panel\Desktop", "AutoEndTasks", None, "1", SZ),
     ), relogin=True),

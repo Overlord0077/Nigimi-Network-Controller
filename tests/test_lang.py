@@ -140,6 +140,6 @@ def test_nothing_is_forgotten():
     """Лишних строк, которые никто не показывает, быть не должно."""
     code = "\n".join(p.read_text(encoding="utf-8") for ext in ("*.qml", "*.py") for p in ROOT.rglob(ext))
     built = ("tw_", "group_", "tool_", "clean_", "dns_", "step_", "bench_", "theme_", "back_", "src_", "nav_", "tray_", "key_",
-             "lag_", "link_", "strip_", "spot_", "chk_", "pf_", "lv_", "files_", "game_t", "snd_sort_", "pc_")
+             "lag_", "link_", "strip_", "spot_", "chk_", "pf_", "lv_", "files_", "game_t", "snd_sort_", "pc_", "vid_")
     lost = [key for key in RU if key not in code and not key.startswith(built)]
     assert lost == []

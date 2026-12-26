@@ -1,4 +1,4 @@
-; Установщик Nigimi. Собирается так: iscc /DVersion=3.0.0 /DFileVersion=3.0.0.0 packaging\nigimi.iss
+; Установщик Nigimi. Собирается так: iscc /DVersion=1.0 /DFileVersion=1.0.0.0 packaging\nigimi.iss
 #ifndef Version
   #define Version "0.0.0"
 #endif
@@ -150,7 +150,7 @@ begin
   end;
 end;
 
-{ Стоит ли в папке целая третья версия. У старых сборок нет папки app, у повреждённой в ней нет Python. }
+{ Стоит ли в папке целая нынешняя версия. У самых старых сборок нет папки app, у повреждённой в ней нет Python. }
 function Working(): Boolean;
 var
   Found: TFindRec;

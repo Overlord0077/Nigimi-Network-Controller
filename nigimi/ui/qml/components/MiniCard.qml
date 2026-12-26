@@ -6,6 +6,7 @@ Item {
     property real zoom: 1
     property real back: 0.9
     property bool hot: false
+    property alias cam: cam
     readonly property var picked: Settings.stripItems
     readonly property string lead: picked.indexOf("fps") >= 0 ? "fps" : (picked.indexOf("ping") >= 0 ? "ping" : "")
     readonly property var others: {
@@ -18,7 +19,7 @@ Item {
         return rest
     }
     readonly property color lamp: ({ "idle": Theme.accent, "game": Theme.ok, "mute": Theme.mute, "limit": Theme.limit })[App.stateName] || Theme.accent
-    implicitWidth: flow.implicitWidth + 32 * zoom
+    implicitWidth: flow.implicitWidth + (cam.visible ? 48 : 32) * zoom
     implicitHeight: Math.max(68 * zoom, flow.implicitHeight + 22 * zoom)
 
     MiniData { id: numbers }
@@ -35,6 +36,7 @@ Item {
         fillA: Theme.alpha(Theme.surfaceSolid, root.back)
         fillB: Theme.alpha(Theme.bg, root.back)
     }
+    MiniCam { id: cam; anchors { right: parent.right; top: parent.top; margins: 7 * root.zoom } zoom: root.zoom }
     Row {
         id: flow
         anchors { left: parent.left; leftMargin: 16 * root.zoom; verticalCenter: parent.verticalCenter }

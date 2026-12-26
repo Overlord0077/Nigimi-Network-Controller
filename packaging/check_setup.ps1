@@ -196,7 +196,7 @@ if ($OldSetup) {
     if (-not (Get-Process Nigimi -ErrorAction SilentlyContinue)) { Start-Process $app; Start-Sleep 6 }
     Write-Host "  открыта: $(@(Get-Process | Where-Object Path -eq $app).Count) процессов, запись в реестре: $(Test-Path $oldKey)"
     $code = Run $Setup $silent
-    Check "заменена" ($code -eq 0 -and -not (Test-Path $oldKey) -and (Get-Item $app).VersionInfo.FileMajorPart -ge 3) "код $code"
+    Check "заменена" ($code -eq 0 -and -not (Test-Path $oldKey) -and (Get-Item $app).VersionInfo.FileVersion -eq (Get-Item $Program).VersionInfo.FileVersion) "код $code"
     Start-Process $app -ArgumentList "--tray"
     Start-Sleep 6
     Check "новая работает" (@(Get-Process Nigimi -ErrorAction SilentlyContinue).Count -eq 1)

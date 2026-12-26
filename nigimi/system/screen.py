@@ -152,12 +152,15 @@ def front() -> tuple[int, int]:
     """Окно, с которым человек сейчас работает, и PID его программы."""
     winapi.user32.GetForegroundWindow.restype = w.HWND
     window = winapi.user32.GetForegroundWindow() or 0
-    if not window:
-        return 0, 0
+    return (window, program_of(window)) if window else (0, 0)
+
+
+def program_of(window: int) -> int:
+    """PID программы, которой принадлежит окно."""
     # программы из Microsoft Store сидят в общей рамке Windows, а хозяин у вложенного окна
     winapi.user32.FindWindowExW.restype = w.HWND
     inner = winapi.user32.FindWindowExW(w.HWND(window), None, w.LPCWSTR("Windows.UI.Core.CoreWindow"), None)
-    return window, _owner(inner or window)
+    return _owner(inner or window)
 
 
 def _owner(window: int) -> int:

@@ -67,6 +67,7 @@ class Sounds(QObject):
         self._scout = library.Scout(self._shelf, measure)
         self._talk = keys.Talk()
         self._player: Player | None = None
+        self._camera = None  # идёт съёмка: музыка попадает и в неё
         self._rows = DictListModel({"key": "", "name": "", "where": "", "length": 0.0, "star": False, "combo": "",
                                     "wrong": "", "bytes": 0.0, "fresh": False}, "key", self)
         self._view = config["sound_view"] if config["sound_view"] in VIEWS else "mine"
@@ -394,7 +395,14 @@ class Sounds(QObject):
             for side, value in self._volumes.items():
                 self._player.volume(side, value)
             self._route()
+            self._player.film(self._camera)
         return self._player
+
+    def film(self, camera) -> None:
+        """Началась или кончилась съёмка."""
+        self._camera = camera
+        if self._player is not None:
+            self._player.film(camera)
 
     def _route(self) -> None:
         if self._player is not None:

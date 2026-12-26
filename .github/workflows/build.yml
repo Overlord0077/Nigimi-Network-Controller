@@ -23,11 +23,13 @@ jobs:
           - part: сеть
             files: tests/windows/test_net.py
           - part: система
-            files: tests --ignore=tests/windows/test_net.py --ignore=tests/windows/test_sound.py --ignore=tests/windows/test_keys.py --ignore=tests/windows/test_drop.py
+            files: tests --ignore=tests/windows/test_net.py --ignore=tests/windows/test_sound.py --ignore=tests/windows/test_keys.py --ignore=tests/windows/test_drop.py --ignore=tests/windows/test_cam.py
           - part: звук
             files: tests/windows/test_sound.py
           - part: клавиши
             files: tests/windows/test_keys.py tests/windows/test_drop.py
+          - part: камера
+            files: tests/windows/test_cam.py
     env:
       PYTHONUTF8: "1"
     steps:
@@ -44,7 +46,7 @@ jobs:
         # у сервера он 1024×768, полоска и окно на нём сжимаются
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: Звук как у людей
-        if: matrix.part == 'звук'
+        if: matrix.part == 'звук' || matrix.part == 'камера'
         # у сервера звук выключен и микрофона нет. Вместо микрофона второй виртуальный кабель:
         # его старый драйвер спрашивает разрешения, поэтому издателя заранее называем надёжным
         shell: pwsh

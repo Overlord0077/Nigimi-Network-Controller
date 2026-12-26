@@ -7,6 +7,7 @@ import queue
 import threading
 import time
 from array import array
+from collections import deque
 from collections.abc import Callable
 from typing import Any
 
@@ -78,6 +79,9 @@ class Player:
         self._base = 0.0
         self._spare = b""
         self._ended = self._paused = False
+        self._camera = None  # идёт съёмка: музыка нужна и ей
+        self._coming: deque[tuple[int, int, bytes]] = deque()  # что ещё не дослушано: с какого отсчёта, по какой и сам звук
+        self._queued = self._given = 0  # до какого отсчёта звук поставлен в очередь и до какого его получила камера
         self._moved = (0.0, 0.0)  # где были и когда это заметили
         self._told_at = 0.0
         self._tries = 0
@@ -105,6 +109,10 @@ class Player:
 
     def route(self, side: str, ident: str | None) -> None:
         self._tasks.put(("route", side, ident))
+
+    def film(self, camera) -> None:
+        """Отдаёт музыку ещё и камере, чистой и ровно в тот момент, когда её слышит человек. None: съёмка кончилась."""
+        self._tasks.put(("film", camera))
 
     def close(self) -> None:
         self._tasks.put(("close",))
@@ -152,6 +160,8 @@ class Player:
         self._paused = on
         for voice in self._voices.values():
             voice.stop() if on else voice.start()
+        self._hush()
+        self._sing()
         self._moved = (-1.0, time.monotonic())
         self._say()
 
@@ -184,6 +194,11 @@ class Player:
             if not self._paused:
                 self._go()
 
+    def _do_film(self, camera) -> None:
+        self._hush()
+        self._camera = camera
+        self._sing()
+
     # --- звук ---------------------------------------------------------------------------------
 
     def _from(self, second: float) -> None:
@@ -206,6 +221,7 @@ class Player:
     def _go(self) -> None:
         for voice in self._voices.values():
             voice.start()
+        self._sing()
         self._moved = (-1.0, time.monotonic())
         self._say()
 
@@ -216,6 +232,31 @@ class Player:
                 block = ctypes.create_string_buffer(data, len(data))
                 for voice in self._voices.values():
                     voice.add(block)
+                start, self._queued = self._queued, self._queued + len(data) // (2 * min(2, self._decoder.channels))
+                self._coming.append((start, self._queued, data))
+
+    # --- музыка для видео -----------------------------------------------------------------------
+
+    def _sing(self) -> None:
+        """Рассказывает камере, что прозвучит дальше."""
+        if self._paused or not self._voices:
+            return
+        heard = next(iter(self._voices.values())).played()
+        while self._coming and self._coming[0][1] <= heard:
+            self._coming.popleft()
+        if self._camera is None:
+            return
+        rate, channels = self._decoder.rate, min(2, self._decoder.channels)
+        for start, end, data in self._coming:
+            if start >= self._given:
+                self._camera.sing((start - heard) / rate, rate, channels, self._gain, data)
+                self._given = end
+
+    def _hush(self) -> None:
+        """Музыка прервалась: то, что камера получила наперёд, больше не прозвучит."""
+        if self._camera is not None and self._given:
+            self._camera.hush()
+        self._given = 0
 
     def _chunk(self) -> bytes:
         decoder = self._decoder
@@ -249,6 +290,7 @@ class Player:
         if self._paused:
             return
         self._fill()
+        self._sing()
         if self._ended and not any(voice.queued() for voice in self._voices.values()):
             self._finish(ended=True)
             return
@@ -293,6 +335,9 @@ class Player:
         self._quiet_since = time.monotonic()
 
     def _mute(self) -> None:
+        self._hush()
+        self._coming.clear()
+        self._queued = 0
         for voice in self._voices.values():
             try:
                 voice.close()

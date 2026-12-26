@@ -32,6 +32,8 @@ RELEASES = f"https://api.github.com/repositories/{REPO_ID}/releases?per_page=10"
 FEED = f"https://github.com/{REPO}/releases.atom"
 ATOM = "{http://www.w3.org/2005/Atom}"
 SETUP = "Nigimi_Setup.exe"
+# До 1.0 номера шли от 2.0 до 3.3.0-beta.2, потом счёт начался заново. Эти выпуски старше любого нынешнего
+OLD = re.compile(r"2\.0|v3\.[0-3]\.0-beta\.\d+")
 CHUNK = 64 * 1024
 TRIES = 6  # столько обрывов подряд, без единого нового байта, считаем отсутствием интернета
 
@@ -54,7 +56,7 @@ class Release:
 
 
 def version_key(text: str) -> tuple:
-    """3.0.0 новее, чем 3.0.0-beta.2, а та новее 3.0.0-beta.1."""
+    """1.1 новее, чем 1.1-beta.2, а та новее 1.1-beta.1."""
     main, _, tail = text.lstrip("vV").partition("-")
     numbers = [int(n) for n in re.findall(r"\d+", main)][:3]
     return (*numbers, *[0] * (3 - len(numbers)), 0 if tail else 1, *[int(n) for n in re.findall(r"\d+", tail)])
@@ -96,7 +98,7 @@ def read_feed(data: bytes) -> list[Release]:
     for entry in ElementTree.fromstring(data).iter(ATOM + "entry"):
         home, _, tag = entry.findtext(ATOM + "id", "").rpartition("/")
         link = entry.find(ATOM + "link")
-        if link is None or not home.endswith(f":Repository/{REPO_ID}"):  # под нашим именем уже чужое хранилище
+        if link is None or OLD.fullmatch(tag) or not home.endswith(f":Repository/{REPO_ID}"):  # под нашим именем уже чужое хранилище
             continue
         page, version = link.get("href", ""), tag.lstrip("vV")
         noted = re.search(r"SHA-256:\s*(?:<[^>]*>)*([0-9a-f]{64})\b", entry.findtext(ATOM + "content", ""))
@@ -106,10 +108,10 @@ def read_feed(data: bytes) -> list[Release]:
 
 
 def listed() -> list[Release]:
-    """Последние сборки на GitHub, тестовые тоже."""
+    """Последние сборки на GitHub, тестовые тоже. Старых, с прежними номерами, здесь нет."""
     try:
         with _open(RELEASES) as reply:
-            return [read(item) for item in json.load(reply) if not item.get("draft")]
+            return [read(item) for item in json.load(reply) if not item.get("draft") and not OLD.fullmatch(str(item.get("tag_name", "")))]
     except (OSError, http.client.HTTPException) as error:
         # Программам GitHub отвечает 60 раз в час на один адрес, а за одним VPN сидят сотни людей.
         # У ленты для читателей такого предела нет
